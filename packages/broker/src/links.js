@@ -1,0 +1,79 @@
+// The two links the broker has: Chrome native messaging (stdin/stdout, carries secrets to the extension) and a
+// user-only unix socket (carries requests in and statuses out, never secrets).
+
+import net from 'node:net';
+import fs from 'node:fs';
+import path from 'node:path';
+import { encodeNative, NativeDecoder } from '@blindfill/core';
+
+const FILL_TIMEOUT_MS = 20_000;
+
+export class ExtensionLink {
+  constructor({ input = process.stdin, output = process.stdout, onClose = () => {} } = {}) {
+    this.output = output;
+    this.pending = new Map();
+    this.next = 1;
+    const decoder = new NativeDecoder((m) => this.#onMessage(m));
+    input.on('data', (chunk) => decoder.push(chunk));
+    input.on('end', onClose);
+  }
+
+  #onMessage(m) {
+    const p = this.pending.get(m?.id);
+    if (!p) return;
+    this.pending.delete(m.id);
+    clearTimeout(p.timer);
+    p.resolve({ status: typeof m.status === 'string' ? m.status : 'error' });
+  }
+
+  fill(msg) {
+    const id = this.next++;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        resolve({ status: 'error' });
+      }, FILL_TIMEOUT_MS);
+      this.pending.set(id, { resolve, timer });
+      this.output.write(encodeNative({ id, type: 'fill', ...msg }));
+    });
+  }
+}
+
+/** Listen for newline-delimited JSON requests. `handle` returns {status}. */
+export function listenSocket(socketPath, handle) {
+  fs.mkdirSync(path.dirname(socketPath), { recursive: true, mode: 0o700 });
+  fs.chmodSync(path.dirname(socketPath), 0o700);
+  try {
+    fs.unlinkSync(socketPath);
+  } catch {}
+  const server = net.createServer((conn) => {
+    let buf = '';
+    conn.setEncoding('utf8');
+    conn.on('data', async (d) => {
+      buf += d;
+      if (buf.length > 16 * 1024) return conn.destroy();
+      let nl;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl);
+        buf = buf.slice(nl + 1);
+        let res;
+        try {
+          res = await handle(JSON.parse(line));
+        } catch {
+          res = { status: 'error' };
+        }
+        conn.write(`${JSON.stringify({ status: res.status })}\n`);
+      }
+    });
+    conn.on('error', () => {});
+  });
+  server.listen(socketPath, () => fs.chmodSync(socketPath, 0o600));
+  return server;
+}
+
+export function defaultSocketPath(env = process.env) {
+  if (env.BLINDFILL_SOCKET) return env.BLINDFILL_SOCKET;
+  const home = env.HOME ?? '/tmp';
+  const base = process.platform === 'darwin' ? path.join(home, 'Library', 'Application Support', 'blindfill') : path.join(home, '.local', 'state', 'blindfill');
+  return path.join(base, 'broker.sock');
+}

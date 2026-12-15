@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "blindfill",
+  "version": "0.1.0",
+  "description": "Lets an agent sign in with your Bitwarden logins without seeing them. Holds no vault.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAstprGyTz4lSEL//Wf8MCOTu8WBISGLMyiJ5PoVwc7l4lA9asOQyLg+HnCnbt2j77TMgyud2xmH0c7TWq8W6N3q79i6B+EJCAFQ2DMEZHePSk7ms4I2OcPFLZfg8qvtgnb0E5DLfoxbHKEHlEpZRvZ1Ggt6V/2V1nl4p+3vM63R2WKGj4c8/btNo/irOAB6P8shbHLO5PHRKx0S0wRDyWioSGtYInSIzFnD3L8WMvWj2/u5ILjbV6/MWzwJC7TdqjlgTYDZNw6HE9r8yvNBCr+R02XKjHim28BgOlEmUUh/ZR4QeqOVrtZeN9P2m9wW0YGFM7zWR7bD0u2V6yp3blowIDAQAB",
+  "minimum_chrome_version": "120",
+  "background": { "service_worker": "background.js", "type": "module" },
+  "permissions": ["nativeMessaging", "scripting", "tabs"],
+  "host_permissions": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"]
+}

@@ -1,0 +1,61 @@
+// Prompts shown to the person: approval (Touch ID where possible), account choice, master password.
+// Each prompt is an external command so other platforms (or tests) can swap one in through an environment variable.
+
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const APPROVE_SWIFT = path.resolve(here, '../../../helpers/approve/approve.swift');
+
+function exec(cmd, args, input) {
+  return new Promise((resolve) => {
+    const child = execFile(cmd, args, { timeout: 5 * 60_000 }, (err, stdout) => resolve({ ok: !err, out: String(stdout ?? '') }));
+    if (input !== undefined) child.stdin.end(input);
+  });
+}
+
+// AppleScript string literal.
+const q = (s) => `"${String(s).replace(/[\\"]/g, '\\$&')}"`;
+
+export function makeUi(env = process.env) {
+  const custom = (name) => env[name] && env[name].trim();
+  return {
+    async approve(text) {
+      if (custom('BLINDFILL_APPROVE_CMD')) return (await exec(custom('BLINDFILL_APPROVE_CMD'), [text])).ok;
+      const touch = custom('BLINDFILL_APPROVE_BIN')
+        ? await exec(custom('BLINDFILL_APPROVE_BIN'), [text])
+        : await exec('/usr/bin/swift', [APPROVE_SWIFT, text]);
+      if (touch.ok) return true;
+      if (!/no-biometrics/.test(touch.out)) return false; // user cancelled or failed Touch ID
+      const dlg = await exec('/usr/bin/osascript', [
+        '-e',
+        `display dialog ${q(text)} with title "blindfill" buttons {"Deny", "Allow"} default button "Deny" cancel button "Deny"`,
+      ]);
+      return dlg.ok && /Allow/.test(dlg.out);
+    },
+
+    async choose(options) {
+      if (custom('BLINDFILL_CHOOSE_CMD')) {
+        const r = await exec(custom('BLINDFILL_CHOOSE_CMD'), options);
+        return r.ok ? Number.parseInt(r.out.trim(), 10) : -1;
+      }
+      const list = `{${options.map(q).join(', ')}}`;
+      const r = await exec('/usr/bin/osascript', ['-e', `choose from list ${list} with title "blindfill" with prompt "Which account should the agent use?"`]);
+      const picked = r.out.trim();
+      return r.ok && picked !== 'false' ? options.indexOf(picked) : -1;
+    },
+
+    async askMaster() {
+      if (custom('BLINDFILL_MASTER_CMD')) {
+        const r = await exec(custom('BLINDFILL_MASTER_CMD'), []);
+        return r.ok ? r.out.replace(/\n$/, '') : null;
+      }
+      const r = await exec('/usr/bin/osascript', [
+        '-e',
+        'text returned of (display dialog "Unlock Bitwarden for blindfill. The vault stays unlocked for blindfill until Chrome quits. The master password itself is not kept." with title "blindfill" default answer "" with hidden answer buttons {"Cancel", "Unlock"} default button "Unlock")',
+      ]);
+      return r.ok ? r.out.replace(/\n$/, '') : null;
+    },
+  };
+}

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Conventional-commit subject, at most 72 characters.
+subject=$(head -n1 "$1")
+echo "$subject" | grep -Eq '^(feat|fix|chore|docs|test|refactor)(\([a-z0-9-]+\))?: .+' || { echo "commit-msg: use a conventional subject"; exit 1; }
+[ ${#subject} -le 72 ] || { echo "commit-msg: subject over 72 chars"; exit 1; }

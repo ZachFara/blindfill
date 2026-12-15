@@ -1,0 +1,57 @@
+// Bitwarden CLI adapter. The session key lives only in this process's memory and is passed to `bw` through the
+// child's environment, never on the command line (where other processes could read it with `ps`).
+
+import { execFile } from 'node:child_process';
+
+function run(bin, args, env, input) {
+  return new Promise((resolve, reject) => {
+    const child = execFile(bin, args, { env: { ...process.env, ...env }, maxBuffer: 64 * 1024 * 1024, timeout: 60_000 }, (err, stdout) => {
+      if (err) {
+        const e = new Error('bw failed');
+        e.code = `bw_exit_${err.code ?? 'unknown'}`;
+        reject(e);
+      } else resolve(stdout);
+    });
+    if (input !== undefined) child.stdin.end(input);
+  });
+}
+
+export class BwVault {
+  constructor({ bin = 'bw', askMaster }) {
+    this.bin = bin;
+    this.askMaster = askMaster; // async () => string | null
+    this.session = null;
+  }
+
+  isUnlocked() {
+    return this.session !== null;
+  }
+
+  async unlock() {
+    const master = await this.askMaster();
+    if (!master) return false;
+    try {
+      const key = (await run(this.bin, ['unlock', '--passwordenv', 'BLINDFILL_MASTER', '--raw'], { BLINDFILL_MASTER: master })).trim();
+      if (!key) return false;
+      this.session = key;
+    } catch {
+      return false;
+    }
+    await run(this.bin, ['sync'], { BW_SESSION: this.session }).catch(() => {});
+    return true;
+  }
+
+  lock() {
+    this.session = null;
+  }
+
+  async list(origin) {
+    const out = await run(this.bin, ['list', 'items', '--url', origin], { BW_SESSION: this.session });
+    return JSON.parse(out);
+  }
+
+  async totp(id) {
+    if (!/^[0-9a-f-]{8,64}$/i.test(id)) throw new Error('bad item id');
+    return (await run(this.bin, ['get', 'totp', id], { BW_SESSION: this.session })).trim();
+  }
+}

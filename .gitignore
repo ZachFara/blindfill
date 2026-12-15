@@ -1,0 +1,10 @@
+node_modules/
+.scratch/
+*.log
+.DS_Store
+# agent working directories
+.worktrees/
+.claude/
+.codex/
+.cursor/
+.gemini/

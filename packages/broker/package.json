@@ -1,0 +1,8 @@
+{
+  "name": "@blindfill/broker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/broker.js",
+  "dependencies": { "@blindfill/core": "0.1.0" }
+}

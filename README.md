@@ -1,0 +1,80 @@
+# blindfill
+
+Let a browser agent sign in with your Bitwarden logins without ever seeing the password or one-time code.
+
+## TLDR
+
+The agent calls `sign_in(origin)`. You approve with Touch ID. A small Chrome extension fills the form, submits it and
+clears the password field in one JavaScript task, then the agent gets back a status such as `submitted`. The password
+never passes through the MCP server, the model's context or any log. It is a free, open take on what 1Password's
+Claude integration does, built only on public pieces: the Bitwarden CLI, Chrome native messaging and MCP.
+
+Status: early and experimental (v0.1). macOS and Chrome only. Not affiliated with Bitwarden or Anthropic.
+
+## Contents
+
+1. How it works
+2. What it protects against, and what it does not
+3. Install (macOS)
+4. Use with an agent
+5. Development
+
+## 1. How it works
+
+```
+agent ─MCP─▶ blindfill-mcp ─unix socket─▶ broker (Chrome native host) ─native messaging─▶ extension ─▶ page
+             no secrets      status only     unlocks bw, Touch ID        secret only here       fill, submit, clear
+```
+
+Full design: [docs/DESIGN.md](docs/DESIGN.md).
+
+## 2. What it protects against, and what it does not
+
+Protected (each has an end-to-end test):
+- The model and MCP server never receive the secret. Tool results are a fixed list of statuses.
+- Screenshots, page text and JavaScript the agent runs after the fill see an empty password field.
+- Fills only go to the top frame of a tab whose origin matches the saved login. Lookalike domains get `no_match`.
+- Every new origin needs your approval; one approval covers that origin for two minutes (for two-step logins and 2FA).
+- A page that has replaced the input value getter or setter is refused (`tampered`).
+
+Not protected:
+- An agent that runs JavaScript in the page before the fill can plant an input listener and catch the password the
+  same way the site's own login code does. There is a test that shows this. Closing it needs cooperation from the
+  agent's browser tool, which is what 1Password's integration has and this project does not.
+- Sites whose login code reads the field after the submit event are not supported in the default mode. Opt such a site
+  into hold mode in `config.json` (`{"holdMs": {"https://example.com": 3000}}`), which keeps the value up to that long.
+
+## 3. Install (macOS)
+
+Needs Node 20+, Chrome, the Xcode command line tools (for the Touch ID helper) and the Bitwarden CLI.
+
+```sh
+brew install bitwarden-cli
+bw login                       # once; blindfill asks for your master password to unlock when first used
+git clone https://github.com/ZachFara/blindfill && cd blindfill
+scripts/install-macos.sh       # prints its plan and asks first
+```
+
+Then load `extension/` in Chrome (chrome://extensions, Developer mode, Load unpacked).
+
+## 4. Use with an agent
+
+Add the MCP server to your agent, for example in a Claude config:
+
+```json
+{ "mcpServers": { "blindfill": { "command": "node", "args": ["/path/to/blindfill/packages/mcp/src/main.js"] } } }
+```
+
+Tools: `sign_in(origin)` and `fill_code(origin)`. The agent opens the login page, calls `sign_in` with the page's
+origin, and checks the page afterwards.
+
+## 5. Development
+
+```sh
+npm install
+git config core.hooksPath scripts/hooks   # once per clone
+npm test                                  # unit tests
+npm run test:e2e                          # headless Chrome; set CHROME_BIN to a Chrome for Testing build
+```
+
+Map of the repo and rules for contributors and agents: [AGENTS.md](AGENTS.md). Status and next steps: [PROGRESS.md](PROGRESS.md).

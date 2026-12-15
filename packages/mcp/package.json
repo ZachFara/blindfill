@@ -1,0 +1,12 @@
+{
+  "name": "@blindfill/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": { "blindfill-mcp": "src/main.js" },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.5.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": { "@modelcontextprotocol/client": "^2.5.0" }
+}

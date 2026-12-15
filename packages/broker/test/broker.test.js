@@ -1,0 +1,131 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Broker } from '../src/broker.js';
+
+const SECRET = 'hunter2-SECRET-9f3a';
+const CODE = '481516';
+
+function item(id, username, uri, totp = null) {
+  return { id, name: `item ${id}`, type: 1, login: { username, password: SECRET, totp, uris: [{ uri, match: null }] } };
+}
+
+function setup({ items = [item('1', 'zach@example.com', 'https://github.com', 'otpauth://x')], approve = true, pick = 0, fillStatus = 'submitted' } = {}) {
+  const calls = { approve: [], choose: [], fills: [], unlock: 0, list: 0 };
+  let unlocked = false;
+  const vault = {
+    isUnlocked: () => unlocked,
+    unlock: async () => {
+      calls.unlock++;
+      unlocked = true;
+    },
+    list: async () => {
+      calls.list++;
+      return structuredClone(items);
+    },
+    totp: async () => CODE,
+  };
+  const ui = {
+    approve: async (text) => {
+      calls.approve.push(text);
+      return approve;
+    },
+    choose: async (opts) => {
+      calls.choose.push(opts);
+      return pick;
+    },
+  };
+  const extension = {
+    fill: async (msg) => {
+      calls.fills.push(msg);
+      return { status: fillStatus };
+    },
+  };
+  const broker = new Broker({ vault, ui, extension, now: () => 1000 });
+  return { broker, calls };
+}
+
+test('login fills with the matching item and answers with a status only', async () => {
+  const { broker, calls } = setup();
+  const res = await broker.handle({ op: 'login', origin: 'https://github.com' });
+  assert.deepEqual(res, { status: 'submitted' });
+  assert.equal(calls.fills.length, 1);
+  assert.equal(calls.fills[0].password, SECRET);
+  assert.equal(calls.fills[0].origin, 'https://github.com');
+  assert.match(calls.approve[0], /github\.com/);
+  assert.match(calls.approve[0], /zach@example\.com/);
+});
+
+test('the reply never contains the secret, whatever the extension sends back', async () => {
+  const { broker } = setup({ fillStatus: `oops ${SECRET}` });
+  const res = await broker.handle({ op: 'login', origin: 'https://github.com' });
+  assert.deepEqual(res, { status: 'error' });
+  assert.ok(!JSON.stringify(res).includes(SECRET));
+});
+
+test('denied approval never reaches the extension', async () => {
+  const { broker, calls } = setup({ approve: false });
+  assert.deepEqual(await broker.handle({ op: 'login', origin: 'https://github.com' }), { status: 'denied' });
+  assert.equal(calls.fills.length, 0);
+});
+
+test('a lookalike origin gets no_match and no prompt', async () => {
+  const { broker, calls } = setup();
+  assert.deepEqual(await broker.handle({ op: 'login', origin: 'https://github.com.evil.io' }), { status: 'no_match' });
+  assert.equal(calls.approve.length, 0);
+});
+
+test('http origins are refused before the vault is touched', async () => {
+  const { broker, calls } = setup();
+  assert.deepEqual(await broker.handle({ op: 'login', origin: 'http://github.com' }), { status: 'error' });
+  assert.equal(calls.unlock, 0);
+});
+
+test('several accounts ask the user to choose, and the choice is what fills', async () => {
+  const items = [item('1', 'a@x.com', 'https://github.com'), item('2', 'b@x.com', 'https://github.com')];
+  const { broker, calls } = setup({ items, pick: 1 });
+  await broker.handle({ op: 'login', origin: 'https://github.com' });
+  assert.deepEqual(calls.choose[0], ['a@x.com', 'b@x.com']);
+  assert.equal(calls.fills[0].username, 'b@x.com');
+});
+
+test('a cancelled choice is denied', async () => {
+  const items = [item('1', 'a@x.com', 'https://github.com'), item('2', 'b@x.com', 'https://github.com')];
+  const { broker, calls } = setup({ items, pick: -1 });
+  assert.deepEqual(await broker.handle({ op: 'login', origin: 'https://github.com' }), { status: 'denied' });
+  assert.equal(calls.fills.length, 0);
+});
+
+test('a code right after a login reuses the grant and does not prompt again', async () => {
+  const { broker, calls } = setup();
+  await broker.handle({ op: 'login', origin: 'https://github.com' });
+  const res = await broker.handle({ op: 'code', origin: 'https://github.com' });
+  assert.deepEqual(res, { status: 'submitted' });
+  assert.equal(calls.approve.length, 1);
+  assert.equal(calls.fills[1].kind, 'code');
+  assert.equal(calls.fills[1].code, CODE);
+});
+
+test('a code with no grant prompts first', async () => {
+  const { broker, calls } = setup();
+  await broker.handle({ op: 'code', origin: 'https://github.com' });
+  assert.equal(calls.approve.length, 1);
+});
+
+test('a code for an item without totp is no_code', async () => {
+  const { broker } = setup({ items: [item('1', 'a@x.com', 'https://github.com', null)] });
+  assert.deepEqual(await broker.handle({ op: 'code', origin: 'https://github.com' }), { status: 'no_code' });
+});
+
+test('a second request while one runs is busy', async () => {
+  const { broker } = setup();
+  const first = broker.handle({ op: 'login', origin: 'https://github.com' });
+  assert.deepEqual(await broker.handle({ op: 'login', origin: 'https://github.com' }), { status: 'busy' });
+  await first;
+});
+
+test('the vault is unlocked once and kept', async () => {
+  const { broker, calls } = setup();
+  await broker.handle({ op: 'login', origin: 'https://github.com' });
+  await broker.handle({ op: 'login', origin: 'https://github.com' });
+  assert.equal(calls.unlock, 1);
+});

@@ -1,0 +1,42 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { encodeNative, NativeDecoder, validateRequest, STATUSES } from '../src/wire.js';
+
+test('native messaging frames round-trip, split across chunks', () => {
+  const a = encodeNative({ type: 'fill', n: 1 });
+  const b = encodeNative({ type: 'ping' });
+  const all = Buffer.concat([a, b]);
+  const out = [];
+  const d = new NativeDecoder((m) => out.push(m));
+  d.push(all.subarray(0, 3));
+  d.push(all.subarray(3, 10));
+  d.push(all.subarray(10));
+  assert.deepEqual(out, [{ type: 'fill', n: 1 }, { type: 'ping' }]);
+});
+
+test('native decoder rejects oversized frames', () => {
+  const d = new NativeDecoder(() => {});
+  const head = Buffer.alloc(4);
+  head.writeUInt32LE(2 * 1024 * 1024, 0);
+  assert.throws(() => d.push(head), /too large/);
+});
+
+test('validateRequest accepts the two ops and nothing else', () => {
+  assert.deepEqual(validateRequest({ op: 'login', origin: 'https://a.com' }), { op: 'login', origin: 'https://a.com' });
+  assert.deepEqual(validateRequest({ op: 'code', origin: 'https://a.com' }), { op: 'code', origin: 'https://a.com' });
+  assert.throws(() => validateRequest({ op: 'dump', origin: 'https://a.com' }), /op/);
+  assert.throws(() => validateRequest({ op: 'login' }), /origin/);
+  assert.throws(() => validateRequest(null), /object/);
+});
+
+test('validateRequest drops unknown fields', () => {
+  assert.deepEqual(validateRequest({ op: 'login', origin: 'https://a.com', password: 'x' }), {
+    op: 'login',
+    origin: 'https://a.com',
+  });
+});
+
+test('the status list is closed and has no field that could carry a secret', () => {
+  assert.ok(STATUSES.includes('submitted'));
+  assert.ok(STATUSES.every((s) => /^[a-z_]+$/.test(s)));
+});
