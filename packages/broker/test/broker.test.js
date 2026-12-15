@@ -129,3 +129,25 @@ test('the vault is unlocked once and kept', async () => {
   await broker.handle({ op: 'login', origin: 'https://github.com' });
   assert.equal(calls.unlock, 1);
 });
+
+test('an auto-approved origin fills with no prompt', async () => {
+  const { broker, calls } = setup();
+  broker.autoApprove = (origin) => origin === 'https://github.com';
+  assert.deepEqual(await broker.handle({ op: 'login', origin: 'https://github.com' }), { status: 'submitted' });
+  assert.equal(calls.approve.length, 0);
+  assert.equal(calls.fills.length, 1);
+});
+
+test('an origin not on the list still prompts', async () => {
+  const { broker, calls } = setup({ items: [item('1', 'a@x.com', 'https://mail.example.com')] });
+  broker.autoApprove = (origin) => origin === 'https://github.com';
+  await broker.handle({ op: 'login', origin: 'https://mail.example.com' });
+  assert.equal(calls.approve.length, 1);
+});
+
+test('auto-approve does not loosen matching: a lookalike is still no_match', async () => {
+  const { broker, calls } = setup();
+  broker.autoApprove = () => true;
+  assert.deepEqual(await broker.handle({ op: 'login', origin: 'https://github.com.evil.io' }), { status: 'no_match' });
+  assert.equal(calls.fills.length, 0);
+});

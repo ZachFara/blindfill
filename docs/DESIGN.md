@@ -27,7 +27,8 @@ with Anthropic that solves this for 1Password users. Bitwarden users have nothin
 
 Goals:
 - The secret never enters the MCP server, the model's context, or any log. This is a hard rule enforced by tests.
-- Every fill is approved by the user, with the real origin and account shown, by biometrics where available.
+- Every fill is approved by the user, with the real origin and account shown, by biometrics where available, unless
+  the user has put that exact origin on the auto-approve list.
 - The secret is filled only into the top frame of a tab whose origin matches the vault item.
 - The secret exists in the page for as short a time as the site allows: by default one JavaScript task.
 - Lightweight: no server, no account, Node plus a Chrome extension plus the official `bw` CLI.
@@ -95,6 +96,10 @@ Not guaranteed (known limits, stated plainly):
 - Sites that read the field after the submit task (rare, slow JavaScript logins) fail in atomic mode. A per-site hold
   mode keeps the value up to `holdMs` and clears it when the type changes or the time is up. Hold mode widens the
   window, so it is opt-in per origin in the config.
+- Processes running as you can connect to the broker socket and ask for a sign-in. They still need your approval, and
+  they only get a status. While `bw` runs (about a second per request) the session key is in that child process's
+  environment, where a same-user process watching at that moment could read it. Anything already running as you can
+  usually do worse, so this is out of scope, but it is not zero.
 - Frameworks that copy the value into their own state (React controlled inputs) keep it in memory until the page
   navigates.
 
@@ -103,6 +108,9 @@ Not guaranteed (known limits, stated plainly):
 - Origin must be `https:`; `http://localhost` and `http://127.0.0.1` only with `BLINDFILL_ALLOW_LOCALHOST=1`.
 - Item URI match follows Bitwarden's match types: domain (host or a subdomain of it), host (exact host and port),
   starts with, exact. Regular expression and never do not match.
+- Auto-approve: origins listed in `config.json` under `autoApprove` skip the approval prompt (exact https origins,
+  no wildcards). Matching, frame and tab rules are unchanged, and an account choice still prompts. This trades the
+  only defense against a misled agent for unattended use, so the README tells people to keep high-value sites off it.
 - The agent gets only a status: `submitted`, `submitted_hold`, `username_only`, `denied`, `no_match`, `no_tab`,
   `ambiguous_tab`, `no_form`, `origin_changed`, `tampered`, `locked`, `error`. It never gets the item name or username.
 

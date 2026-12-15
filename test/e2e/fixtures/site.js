@@ -12,6 +12,7 @@ const PAGES = {
        const body = JSON.stringify({ user: document.getElementById('u').value, pw: document.getElementById('p').value });
        fetch('/api/session', { method: 'POST', body }).then(() => { document.body.dataset.done = '1'; }); });`,
   ),
+  '/slow': page(`<form method="post" action="/slow-session"><input name="email" type="email"><input name="pw" type="password"><button>Sign in</button></form>`),
   '/twostep': page(`<form method="post" action="/twostep/next"><input name="email" type="email" autocomplete="username"><button>Next</button></form>`),
   '/otp': page(`<form method="post" action="/otp/check"><input name="code" autocomplete="one-time-code"><button>Verify</button></form>`),
   '/spy': page(
@@ -31,6 +32,10 @@ export function startSite() {
       const url = new URL(req.url, 'http://x');
       if (req.method === 'POST') {
         received.push({ path: url.pathname, body });
+        if (url.pathname === '/slow-session') {
+          // A slow server keeps the login page on screen after submit: the window in which an agent could look.
+          return setTimeout(() => res.end(page('<h1>Welcome</h1>')), 3000);
+        }
         if (url.pathname === '/twostep/next') {
           res.setHeader('content-type', 'text/html');
           return res.end(page(`<form method="post" action="/session"><input type="password" name="pw"><button>Sign in</button></form>`));
