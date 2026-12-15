@@ -95,6 +95,10 @@ Not guaranteed (known limits, stated plainly):
 - Sites that read the field after the submit task (rare, slow JavaScript logins) fail in atomic mode. A per-site hold
   mode keeps the value up to `holdMs` and clears it when the type changes or the time is up. Hold mode widens the
   window, so it is opt-in per origin in the config.
+- Processes running as you can connect to the broker socket and ask for a sign-in. They still need your approval, and
+  they only get a status. While `bw` runs (about a second per request) the session key is in that child process's
+  environment, where a same-user process watching at that moment could read it. Anything already running as you can
+  usually do worse, so this is out of scope, but it is not zero.
 - Frameworks that copy the value into their own state (React controlled inputs) keep it in memory until the page
   navigates.
 
