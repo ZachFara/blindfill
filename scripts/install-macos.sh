@@ -17,6 +17,7 @@ blindfill will:
   2. compile helpers/approve/approve.swift to $STATE/blindfill (the Touch ID prompt)
   3. write $STATE/host.sh (starts the broker with node at $NODE, bw at $BW)
   4. write $HOSTS/com.blindfill.broker.json (lets only extension $EXT_ID start it)
+  5. if missing, write $STATE/config.json auto-approving github.com and amazon.com (edit it any time)
 PLAN
 printf 'Continue? [y/N] '
 read -r ok
@@ -41,6 +42,14 @@ cat > "$HOSTS/com.blindfill.broker.json" <<JSON
   "allowed_origins": ["chrome-extension://$EXT_ID/"]
 }
 JSON
+if [ ! -f "$STATE/config.json" ]; then
+  cat > "$STATE/config.json" <<CONF
+{
+  "autoApprove": ["https://github.com", "https://www.amazon.com"]
+}
+CONF
+  chmod 600 "$STATE/config.json"
+fi
 cat <<NEXT
 Done. Next:
   - Chrome > chrome://extensions > Developer mode > Load unpacked > $ROOT/extension
