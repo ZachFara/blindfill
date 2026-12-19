@@ -8,11 +8,13 @@ let port = null;
 let retry = 0;
 
 function connect() {
+  const startedAt = Date.now();
   port = chrome.runtime.connectNative(HOST);
   port.onMessage.addListener(onMessage);
   port.onDisconnect.addListener(() => {
     port = null;
-    retry = Math.min(retry + 1, 6);
+    // A connection that lasted was healthy (the service restarted): retry fast. Quick failures back off.
+    retry = Date.now() - startedAt > 10_000 ? 0 : Math.min(retry + 1, 6);
     setTimeout(connect, 1000 * 2 ** retry); // backoff up to about a minute
   });
 }
