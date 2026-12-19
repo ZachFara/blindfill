@@ -32,6 +32,10 @@ const items = [
   { id: '0b6f7a1e-3333-4c1d-9e6a-000000000003', name: 'visa', type: 3, card: { number: `${process.env.FAKE_SECRET}-4111`, code: '123' } },
 ];
 const folders = [{ id: 'f-bank', name: 'Banking' }];
+const trashed = [
+  { id: '0b6f7a1e-4444-4c1d-9e6a-000000000004', name: 'old login', type: 1, deletedDate: '2026-12-01T00:00:00.000Z', login: { username: 'old@example.com', password: `${process.env.FAKE_SECRET}-trashed`, uris: [] } },
+];
+const store = (entry) => fs.appendFileSync(process.env.FAKE_BW_STORE, `${JSON.stringify(entry)}\n`);
 const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 
 if (args[0] === 'unlock') {
@@ -48,7 +52,7 @@ if (args[0] === 'unlock') {
     (!q || JSON.stringify([it.name, it.login?.username, it.login?.uris]).toLowerCase().includes(q)) &&
     (!fid || it.folderId === fid) &&
     (!url || (it.login?.uris ?? []).some((u) => u.uri === url));
-  process.stdout.write(JSON.stringify(items.filter(hit)));
+  process.stdout.write(JSON.stringify(args.includes('--trash') ? trashed : items.filter(hit)));
 } else if (args[0] === 'list' && args[1] === 'folders') {
   if (process.env.BW_SESSION !== SESSION) process.exit(1);
   process.stdout.write(JSON.stringify(folders));
@@ -65,6 +69,15 @@ if (args[0] === 'unlock') {
 } else if (args[0] === 'delete' && args[1] === 'item') {
   if (process.env.BW_SESSION !== SESSION) process.exit(1);
   fs.appendFileSync(process.env.FAKE_BW_STORE, `${JSON.stringify({ op: 'delete', id: args[2], permanent: args.includes('--permanent') })}\n`);
+} else if (args[1] === 'folder' && ['create', 'edit', 'delete'].includes(args[0])) {
+  if (process.env.BW_SESSION !== SESSION) process.exit(1);
+  const folder = args[0] === 'delete' ? undefined : JSON.parse(Buffer.from(fs.readFileSync(0, 'utf8').trim(), 'base64').toString('utf8'));
+  const id = args[2]?.startsWith('--') ? undefined : args[2];
+  store({ op: `${args[0]}_folder`, ...(id ? { id } : {}), ...(folder ? { folder } : {}) });
+  process.stdout.write(JSON.stringify({ id: id ?? 'f-new', ...folder }));
+} else if (args[0] === 'restore' && args[1] === 'item') {
+  if (process.env.BW_SESSION !== SESSION) process.exit(1);
+  store({ op: 'restore', id: args[2] });
 } else {
   process.exit(2);
 }

@@ -52,7 +52,42 @@ export class NativeDecoder {
 }
 
 const ORIGIN_OPS = ['login', 'code', 'save', 'delete'];
-const ARG_OPS = { search: ['query', 'folder'], folders: [], health: [] }; // op -> allowed string args
+const str = (max, min = 0) => (v) => typeof v === 'string' && v.length >= min && v.length <= max;
+const ID = (v) => typeof v === 'string' && /^[0-9a-f-]{8,64}$/i.test(v);
+const NAME = str(200, 1);
+
+/** Vault changes an agent may ask for. None reads or sets a password, code, passkey or the re-prompt flag. */
+const ACTIONS = {
+  create_folder: { name: NAME },
+  rename_folder: { folder: NAME, name: NAME },
+  delete_folder: { folder: NAME },
+  move: { id: ID, folder: str(200) }, // '' means No Folder
+  rename: { id: ID, name: NAME },
+  add_website: { id: ID, uri: str(1000, 1) },
+  set_username: { id: ID, username: str(200) },
+  set_notes: { id: ID, notes: str(10_000) },
+  trash: { id: ID },
+  restore: { id: ID },
+};
+
+function validActions(actions) {
+  if (!Array.isArray(actions) || actions.length < 1 || actions.length > 50) return null;
+  const out = [];
+  for (const a of actions) {
+    const spec = ACTIONS[a?.op];
+    if (!spec) return null;
+    const clean = { op: a.op };
+    for (const [k, ok] of Object.entries(spec)) {
+      if (!ok(a[k])) return null;
+      clean[k] = a[k];
+    }
+    out.push(clean);
+  }
+  return out;
+}
+
+// op -> { arg: check }. Optional args may be left out; `actions` is required for organize.
+const ARG_OPS = { search: { query: str(200), folder: str(200) }, folders: {}, health: {}, trash: {}, organize: {} };
 
 /** Validate a request arriving on the broker socket. Returns a fresh object with known fields only. */
 export function validateRequest(req) {
@@ -64,11 +99,15 @@ export function validateRequest(req) {
   const allowed = ARG_OPS[req.op];
   if (!allowed) throw new Error('unknown op');
   const args = {};
-  for (const k of allowed) {
+  for (const [k, ok] of Object.entries(allowed)) {
     const v = req.args?.[k];
     if (v === undefined) continue;
-    if (typeof v !== 'string' || v.length > 200) throw new Error(`${k} must be a string of at most 200 characters`);
+    if (!ok(v)) throw new Error(`${k} must be a string of at most 200 characters`);
     args[k] = v;
+  }
+  if (req.op === 'organize') {
+    args.actions = validActions(req.args?.actions);
+    if (!args.actions) throw new Error('actions: 1 to 50 known actions, each with all its fields');
   }
   return { op: req.op, args };
 }

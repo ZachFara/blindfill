@@ -75,6 +75,15 @@ export class Broker {
       return { status: 'ok', data: folders.map((f) => ({ id: String(f.id), name: String(f.name) })) };
     }
 
+    if (req.op === 'organize') return this.#organize(req.args.actions);
+    if (req.op === 'trash') {
+      const folders = await this.#session(() => this.vault.folders());
+      const trashed = folders && (await this.#session(() => this.vault.listTrash()));
+      if (!trashed) return 'locked';
+      const names = Object.fromEntries(folders.map((f) => [f.id, f.name]));
+      return { status: 'ok', data: trashed.map((it) => ({ ...publicView(it, names), deleted: it.deletedDate ?? null })) };
+    }
+
     if (req.op === 'save') return this.#save(origin);
     if (req.op === 'delete') return this.#delete(origin);
 
@@ -140,6 +149,104 @@ export class Broker {
       if (ok === false || !this.vault.isUnlocked()) return null;
       return fn();
     }
+  }
+
+  // Plans every action against the current vault first; any problem means nothing changes and nothing is asked. Then one
+  // Touch ID prompt lists the changes, and they run in order. Only names, folders, websites, usernames, notes and the
+  // trash state change: never a password, code, passkey or the re-prompt flag. Private logins keep username and notes.
+  async #organize(actions) {
+    const folders = await this.#session(() => this.vault.folders());
+    const items = folders && (await this.#session(() => this.vault.listAll()));
+    const trashed = items && (actions.some((a) => a.op === 'restore') ? await this.#session(() => this.vault.listTrash()) : []);
+    if (!trashed) return 'locked';
+    const live = new Map(items.map((it) => [it.id, it]));
+    const binned = new Map(trashed.map((it) => [it.id, it]));
+    const dirs = new Map(folders.map((f) => [String(f.name).toLowerCase(), { id: f.id }])); // name -> ref, id set on creation
+    const problems = [];
+    const lines = [];
+    const steps = [];
+    const save = (it, change) => steps.push(async () => (change(it), this.vault.edit(it.id, it)));
+    for (const [i, a] of actions.entries()) {
+      const it = a.id === undefined ? null : (a.op === 'restore' ? binned : live).get(a.id);
+      const fail = (why) => problems.push(`action ${i + 1} (${a.op}): ${why}`);
+      if (a.id !== undefined && !it) {
+        fail(a.op === 'restore' ? 'not in the trash' : 'no such item');
+        continue;
+      }
+      if ((a.op === 'set_username' || a.op === 'set_notes') && isPrivate(it)) {
+        fail('the login is private');
+        continue;
+      }
+      if ((a.op === 'add_website' || a.op === 'set_username') && it.type !== 1) {
+        fail('not a login');
+        continue;
+      }
+      const name = it ? publicView(it).name : '';
+      const dir = (n) => dirs.get(n.toLowerCase());
+      if (a.op === 'create_folder') {
+        if (dir(a.name)) fail('a folder with that name exists');
+        else {
+          const ref = { id: null };
+          dirs.set(a.name.toLowerCase(), ref);
+          lines.push(`create folder ${a.name}`);
+          steps.push(async () => (ref.id = (await this.vault.createFolder(a.name)).id));
+        }
+      } else if (a.op === 'rename_folder' || a.op === 'delete_folder') {
+        const ref = dir(a.folder);
+        if (!ref) fail('no such folder');
+        else {
+          dirs.delete(a.folder.toLowerCase());
+          if (a.op === 'rename_folder') {
+            dirs.set(a.name.toLowerCase(), ref);
+            lines.push(`rename folder ${a.folder} to ${a.name}`);
+            steps.push(() => this.vault.editFolder(ref.id, a.name));
+          } else {
+            lines.push(`delete folder ${a.folder} (its logins move to No Folder)`);
+            steps.push(() => this.vault.deleteFolder(ref.id));
+          }
+        }
+      } else if (a.op === 'move') {
+        const ref = a.folder === '' ? { id: null } : dir(a.folder);
+        if (!ref) fail('no such folder');
+        else {
+          lines.push(`move ${name} to ${a.folder || 'No Folder'}`);
+          save(it, (x) => (x.folderId = ref.id));
+        }
+      } else if (a.op === 'rename') {
+        lines.push(`rename ${name} to ${a.name}`);
+        save(it, (x) => (x.name = a.name));
+      } else if (a.op === 'add_website') {
+        lines.push(`add ${a.uri} to ${name}`);
+        save(it, (x) => (x.login.uris = [...(x.login.uris ?? []), { uri: a.uri, match: null }]));
+      } else if (a.op === 'set_username') {
+        lines.push(`set the username of ${name}`);
+        save(it, (x) => (x.login.username = a.username));
+      } else if (a.op === 'set_notes') {
+        lines.push(`set the notes of ${name}`);
+        save(it, (x) => (x.notes = a.notes || null));
+      } else if (a.op === 'trash') {
+        lines.push(`trash ${name}`);
+        steps.push(() => this.vault.trash(it.id));
+      } else if (a.op === 'restore') {
+        lines.push(`restore ${name}`);
+        steps.push(() => this.vault.restore(it.id));
+      }
+    }
+    if (problems.length) return { status: 'no_match', data: { problems } };
+    const more = lines.length > 8 ? `; and ${lines.length - 8} more` : '';
+    if ((await this.ui.approve(`allow an agent to change your vault: ${lines.slice(0, 8).join('; ')}${more}`)) !== true) return 'denied';
+    let done = 0;
+    try {
+      for (const step of steps) {
+        await step();
+        done++;
+      }
+    } catch (err) {
+      this.log(`organize stopped after ${done}: ${err?.code ?? 'error'}`);
+      return { status: 'error', data: { done } };
+    }
+    this.grants.clear(); // items may have moved or gone
+    return { status: 'ok', data: { done } };
   }
 
   async #search({ query, folder }) {

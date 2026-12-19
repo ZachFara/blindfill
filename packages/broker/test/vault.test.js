@@ -60,3 +60,29 @@ test('trash runs bw delete item without --permanent, with a checked id', async (
   assert.equal(fs.readFileSync(log, 'utf8').trim(), 'delete item 0f0f0f0f-0000-0000-0000-000000000000 --nointeraction');
   await assert.rejects(vault.trash('x; rm -rf ~'));
 });
+
+test('folder and trash commands: names go on stdin, ids are checked, nothing is permanent', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bf-vault-'));
+  const log = path.join(dir, 'args');
+  const bin = path.join(dir, 'bw');
+  fs.writeFileSync(bin, `#!/bin/sh\necho "ARGS $@" >> '${log}'\n[ -t 0 ] || echo "STDIN $(cat)" >> '${log}'\necho '[]'\n`, { mode: 0o755 });
+  const vault = new BwVault({ bin, askMaster: async () => null });
+  vault.session = 'not-a-real-session';
+  const id = '0b6f7a1e-1111-4c1d-9e6a-000000000001';
+  await vault.createFolder('Work');
+  await vault.editFolder(id, 'Money');
+  await vault.deleteFolder(id);
+  await vault.restore(id);
+  await vault.listTrash();
+  const lines = fs.readFileSync(log, 'utf8').trim().split('\n');
+  const argLines = lines.filter((l) => l.startsWith('ARGS'));
+  assert.match(argLines[0], /^ARGS create folder --nointeraction/);
+  assert.match(argLines[1], new RegExp(`^ARGS edit folder ${id} --nointeraction`));
+  assert.match(argLines[2], new RegExp(`^ARGS delete folder ${id} --nointeraction`));
+  assert.match(argLines[3], new RegExp(`^ARGS restore item ${id} --nointeraction`));
+  assert.match(argLines[4], /^ARGS list items --trash/);
+  const stdins = lines.filter((l) => l.startsWith('STDIN') && l.length > 6).map((l) => JSON.parse(Buffer.from(l.slice(6), 'base64').toString()));
+  assert.deepEqual(stdins.slice(0, 2), [{ name: 'Work' }, { name: 'Money' }]);
+  assert.ok(!argLines.join(' ').includes('Work') && !argLines.join(' ').includes('--permanent'));
+  await assert.rejects(vault.deleteFolder('../../x'));
+});

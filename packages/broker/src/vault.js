@@ -13,7 +13,7 @@ function run(bin, args, env, input) {
         reject(e);
       } else resolve(stdout);
     });
-    if (input !== undefined) child.stdin.end(input);
+    child.stdin.end(input); // nothing to send still closes stdin, so bw never waits on it
   });
 }
 
@@ -84,5 +84,29 @@ export class BwVault {
   async edit(id, item) {
     if (!ITEM_ID.test(id)) throw new Error('bad item id');
     await run(this.bin, ['edit', 'item', id], { BW_SESSION: this.session }, encode(item));
+  }
+
+  async listTrash() {
+    return JSON.parse(await run(this.bin, ['list', 'items', '--trash'], { BW_SESSION: this.session }));
+  }
+
+  async restore(id) {
+    if (!ITEM_ID.test(id)) throw new Error('bad item id');
+    await run(this.bin, ['restore', 'item', id], { BW_SESSION: this.session });
+  }
+
+  async createFolder(name) {
+    return JSON.parse(await run(this.bin, ['create', 'folder'], { BW_SESSION: this.session }, encode({ name })));
+  }
+
+  async editFolder(id, name) {
+    if (!ITEM_ID.test(id)) throw new Error('bad folder id');
+    await run(this.bin, ['edit', 'folder', id], { BW_SESSION: this.session }, encode({ name }));
+  }
+
+  // Bitwarden moves the folder's items to No Folder; the items themselves stay.
+  async deleteFolder(id) {
+    if (!ITEM_ID.test(id)) throw new Error('bad folder id');
+    await run(this.bin, ['delete', 'folder', id], { BW_SESSION: this.session });
   }
 }

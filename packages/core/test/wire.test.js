@@ -53,3 +53,18 @@ test('validateRequest: vault ops take bounded string args and no origin; unknown
   assert.throws(() => validateRequest({ op: 'search', args: { query: 'x'.repeat(201) } }), /query/);
   assert.ok(STATUSES.includes('ok'));
 });
+
+test('validateRequest: organize takes 1 to 50 known actions with every field present and valid', () => {
+  const id = '0b6f7a1e-1111-4c1d-9e6a-000000000001';
+  const ok = validateRequest({ op: 'organize', args: { actions: [{ op: 'move', id, folder: 'Work', extra: 1 }, { op: 'create_folder', name: 'Work' }] } });
+  assert.deepEqual(ok, { op: 'organize', args: { actions: [{ op: 'move', id, folder: 'Work' }, { op: 'create_folder', name: 'Work' }] } });
+  const bad = (actions) => assert.throws(() => validateRequest({ op: 'organize', args: { actions } }), /action/);
+  bad([]);
+  bad(Array(51).fill({ op: 'trash', id }));
+  bad([{ op: 'set_password', id, password: 'x' }]);
+  bad([{ op: 'move', id: 'not an id', folder: 'Work' }]);
+  bad([{ op: 'rename', id }]);
+  bad([{ op: 'create_folder', name: '' }]);
+  bad('move everything');
+  assert.deepEqual(validateRequest({ op: 'trash' }), { op: 'trash', args: {} });
+});
