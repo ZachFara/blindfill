@@ -2,7 +2,7 @@
 // Secrets only ever go to `extension.fill`. `handle` answers a status from the closed list, plus `data` for vault
 // reads, which is built only from publicView.
 
-import { parseOrigin, publicView, selectItems, uriMatches, validateRequest, vaultHealth, STATUSES } from '@blindfill/core';
+import { isPrivate, parseOrigin, publicView, selectItems, uriMatches, validateRequest, vaultHealth, STATUSES } from '@blindfill/core';
 
 const GRANT_MS = 2 * 60 * 1000;
 
@@ -44,7 +44,8 @@ export class Broker {
     if (req.op === 'health') {
       const items = await this.#session(() => this.vault.listAll());
       if (items === null) return 'locked';
-      const report = vaultHealth(items, { now: this.now() });
+      // Private items stay out: their flags (reused, missing username) are details the agent may not see.
+      const report = vaultHealth(items.filter((it) => !isPrivate(it)), { now: this.now() });
       const name = new Map(items.map((it) => [it.id, publicView(it).name]));
       const named = (id) => ({ id, name: name.get(id) ?? '' });
       const data = Object.fromEntries(Object.entries(report).map(([k, v]) => [k, v.map((x) => (Array.isArray(x) ? x.map(named) : named(x)))]));
