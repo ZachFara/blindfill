@@ -90,3 +90,13 @@ test('validateRequest: organize refuses line breaks and control characters in an
   ]) assert.throws(() => validateRequest({ op: 'organize', args: { actions: [action] } }), /action/, JSON.stringify(action));
   assert.ok(validateRequest({ op: 'organize', args: { actions: [{ op: 'set_notes', id, notes: 'line one\nline two' }] } }), 'notes may have lines');
 });
+
+test('validateRequest: invisible and line-separating characters are refused too', () => {
+  const id = '0b6f7a1e-1111-4c1d-9e6a-000000000001';
+  for (const ch of [' ', ' ', '​', '‎', '﻿', '\u0085']) {
+    assert.throws(() => validateRequest({ op: 'organize', args: { actions: [{ op: 'rename', id, name: `a${ch}b` }] } }), /action/, escape(ch));
+    assert.throws(() => validateRequest({ op: 'organize', args: { actions: [{ op: 'set_notes', id, notes: `a${ch}b` }] } }), /action/, escape(ch));
+    assert.throws(() => validateRequest({ op: 'run', args: { name: 'K', env_var: 'K', command: `echo a${ch}b` } }), /command/, escape(ch));
+  }
+  assert.ok(validateRequest({ op: 'organize', args: { actions: [{ op: 'set_notes', id, notes: 'a\n\tb' }] } }));
+});
