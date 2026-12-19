@@ -79,8 +79,10 @@ request. Keep email, banking and Apple or Google accounts off this list: an agen
 sign in there with nobody to stop it, and email can reset everything else. If a listed site has more than one saved
 account, blindfill still asks which one. The vault still needs your master password once after Chrome restarts.
 
-Tools: `sign_in(origin)` and `fill_code(origin)`. The agent opens the login page, calls `sign_in` with the page's
-origin, and checks the page afterwards.
+Tools: `sign_in(origin)`, `fill_code(origin)` and `save_login(origin)`. The agent opens the login page, calls
+`sign_in` with the page's origin, and checks the page afterwards. `save_login` stores or fixes a login: you approve with
+Touch ID (always, even for auto-approved sites) and type the username and password into a Mac dialog. It updates the
+saved login with the same username and keeps the old password in Bitwarden's history.
 
 ## 5. Development
 

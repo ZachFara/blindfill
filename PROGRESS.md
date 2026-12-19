@@ -56,6 +56,14 @@ Did not work:
   should close stale login tabs first.
 - CI: the workflow is registered and active but has never run, on push or on PRs. Not investigated.
 
+### save_login (feat/save-login, 2026-12-19)
+Owner decision D-53: agents can store or fix a login without seeing it. The person approves with Touch ID (never
+auto-approved) and types the login into a Mac dialog; the broker creates the item with the website set, or updates the
+item with the same username and puts the old password in its history. Tested: 6 unit tests and 4 process-level end-to-end
+tests (real MCP and broker processes, fake bw, no Chrome since the extension is not on this path). Mutation check:
+passing the item on bw's command line fails the leak test. Not yet tried against the real bw (create/edit item JSON
+shape) or the real dialogs. The generator flow (option B) is Cairn MIT-875, Someday.
+
 ## Next
 1. Test a non-listed site to see the Touch ID prompt.
 2. Replace fake-bw output shapes with a redacted capture of real `bw list items` output.
