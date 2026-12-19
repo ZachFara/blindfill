@@ -18,3 +18,14 @@ test('every bw call passes --nointeraction, so a stale session fails fast instea
   assert.equal(lines.length, 4); // unlock, sync, list, get totp
   for (const l of lines) assert.match(l, /--nointeraction/, l);
 });
+
+test('list syncs first, so an edit made in the Bitwarden app is used on the next sign-in', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bf-vault-'));
+  const log = path.join(dir, 'args');
+  const bin = path.join(dir, 'bw');
+  fs.writeFileSync(bin, `#!/bin/sh\necho "$1" >> '${log}'\ncase "$1" in list) echo '[]';; *) echo ok;; esac\n`, { mode: 0o755 });
+  const vault = new BwVault({ bin, askMaster: async () => null });
+  vault.session = 'not-a-real-session';
+  await vault.list('https://github.com');
+  assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), ['sync', 'list']);
+});

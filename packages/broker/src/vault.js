@@ -38,7 +38,6 @@ export class BwVault {
     } catch {
       return false;
     }
-    await run(this.bin, ['sync'], { BW_SESSION: this.session }).catch(() => {});
     return true;
   }
 
@@ -47,6 +46,8 @@ export class BwVault {
   }
 
   async list(origin) {
+    // Sync first: bw reads a local copy, so an edit made in the Bitwarden app would otherwise be missed.
+    await run(this.bin, ['sync'], { BW_SESSION: this.session }).catch(() => {});
     const out = await run(this.bin, ['list', 'items', '--url', origin], { BW_SESSION: this.session });
     return JSON.parse(out);
   }
