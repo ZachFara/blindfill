@@ -26,6 +26,10 @@ agent ─MCP─▶ blindfill-mcp ─unix socket─▶ broker (Chrome native host
              no secrets      status only     unlocks bw, Touch ID        secret only here       fill, submit, clear
 ```
 
+The broker normally runs as an always-on service (a launchd agent), so the vault stays unlocked across Chrome restarts
+until `unlockMinutes` idle (default 480) or the Mac sleeps. Chrome's host then just relays to it, and the first fill
+after Chrome starts asks for Touch ID once.
+
 Full design: [docs/DESIGN.md](docs/DESIGN.md).
 
 ## 2. What it protects against, and what it does not

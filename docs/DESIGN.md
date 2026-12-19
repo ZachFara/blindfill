@@ -45,6 +45,12 @@ agent ──MCP stdio──▶ blindfill-mcp ──unix socket──▶ broker (
 ```
 
 - `packages/core`: pure logic with tests. Origin rules, item matching, request validation, wire framing.
+- Always-on service (`packages/broker/src/service.js`, a launchd agent): the same broker, started at login, so the
+  vault stays unlocked across Chrome restarts and vault tools work with Chrome closed. It locks after `unlockMinutes`
+  without a request (config.json, default 480) or when the Mac sleeps. The Chrome-started host (`main.js`) then only
+  relays native messages to the service's `ext.sock`. Any program of the user's could connect to that socket, so each
+  new connection is untrusted until the person approves it with Touch ID (a site approval in the same request counts).
+  Without the service, `main.js` runs the broker itself, as before.
 - `packages/broker`: the native messaging host Chrome starts for the extension. It unlocks `bw` once (master password
   in a native macOS dialog, held in memory only), runs the approval prompt, looks up the item and sends the secret to
   the extension. It also listens on a user-only unix socket for requests from the MCP server, and answers them with a
@@ -60,7 +66,8 @@ agent ──MCP stdio──▶ blindfill-mcp ──unix socket──▶ broker (
 
 Why the secret never touches the MCP side: the MCP server and the broker share only the unix socket, and the broker
 has no code path that writes a secret to that socket. The secret's only route is broker stdout (a pipe Chrome owns) to
-the extension. Tests check the MCP result and the socket traffic for the secret.
+the extension (or, with the service, the user-only `ext.sock` to the approved relay). Tests check the MCP result, the
+socket traffic, and that an unapproved `ext.sock` connection receives nothing (test/e2e/service.test.js).
 
 ## 4. The request flow
 

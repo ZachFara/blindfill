@@ -18,9 +18,11 @@ export class Broker {
   /** Called on a timer: locks the vault after idleMs without a request, or when the Mac has slept. */
   tick() {
     const t = this.now();
-    const slept = t - this.lastTick > SLEEP_GAP_MS;
+    if (t - this.lastTick > SLEEP_GAP_MS) this.slept = true; // kept until it can act: a request may be running
     this.lastTick = t;
     if (this.running || !this.vault.isUnlocked()) return;
+    const slept = this.slept;
+    this.slept = false;
     if (slept || t - this.lastUsed > this.idleMs) {
       this.vault.lock();
       this.grants.clear();
@@ -76,24 +78,35 @@ export class Broker {
     if (req.op === 'save') return this.#save(origin);
     if (req.op === 'delete') return this.#delete(origin);
 
+    // Through the always-on service, Chrome may not be connected at all.
+    if (this.extension.connected === false) return 'no_extension';
     const listed = await this.#list(origin);
     if (listed === null) return 'locked';
     const items = selectItems(listed, origin);
     if (items.length === 0) return 'no_match';
+    const host = new URL(origin).host;
+    let approvedNow = false;
 
     let item = this.#granted(origin, items);
     if (!item) {
       item = await this.#pick(items);
       if (!item) return 'denied';
-      const host = new URL(origin).host;
       const who = item.login.username || 'the saved account';
       if (this.autoApprove(origin) === true) {
         this.log(`auto-approved ${host}`);
       } else {
         const ok = await this.ui.approve(`allow an agent to sign in to ${host} as ${who}`);
         if (ok !== true) return 'denied';
+        approvedNow = true;
       }
       this.grants.set(origin, { itemId: item.id, expires: this.now() + GRANT_MS });
+    }
+
+    // A Chrome connection to the always-on service is trusted only after the person approves it once (a site approval
+    // in this same request counts). Any other program of yours could connect to that socket.
+    if (this.extension.trusted === false) {
+      if (!approvedNow && (await this.ui.approve(`allow the Chrome that just connected to fill logins for agents (${host}) until it quits`)) !== true) return 'denied';
+      this.extension.trust();
     }
 
     let msg;

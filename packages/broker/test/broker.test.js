@@ -316,3 +316,55 @@ test('a request resets the idle clock and drops sign-in grants when the vault lo
   assert.equal(calls.unlock, 2);
   assert.equal(calls.approve.length, 2);
 });
+
+// An extension reached through the always-on service starts untrusted: the first fill needs Touch ID.
+function relayed(opts) {
+  const s = setup(opts);
+  Object.assign(s.broker.extension, { connected: true, trusted: false, trust() { this.trusted = true; } });
+  return s;
+}
+
+test('relay: an auto-approved site still asks once before the first fill through a new Chrome connection', async () => {
+  const { broker, calls } = relayed({ autoApprove: () => true });
+  assert.equal((await broker.handle({ op: 'login', origin: 'https://github.com' })).status, 'submitted');
+  assert.equal(calls.approve.length, 1);
+  assert.match(calls.approve[0], /Chrome/);
+  await broker.handle({ op: 'login', origin: 'https://github.com' });
+  assert.equal(calls.approve.length, 1, 'trusted after the first approval');
+});
+
+test('relay: a site approval also trusts the connection (one prompt, not two)', async () => {
+  const { broker, calls } = relayed();
+  assert.equal((await broker.handle({ op: 'login', origin: 'https://github.com' })).status, 'submitted');
+  assert.equal(calls.approve.length, 1);
+  assert.equal(broker.extension.trusted, true);
+});
+
+test('relay: refusing the connection fills nothing', async () => {
+  const { broker, calls } = relayed({ autoApprove: () => true, approve: false });
+  assert.equal((await broker.handle({ op: 'login', origin: 'https://github.com' })).status, 'denied');
+  assert.equal(calls.fills.length, 0);
+  assert.equal(broker.extension.trusted, false);
+});
+
+test('relay: with Chrome not connected, sign-in answers no_extension without asking', async () => {
+  const { broker, calls } = relayed();
+  broker.extension.connected = false;
+  assert.equal((await broker.handle({ op: 'login', origin: 'https://github.com' })).status, 'no_extension');
+  assert.equal(calls.approve.length, 0);
+});
+
+test('a wake noticed during a request still locks once the request ends', async () => {
+  let t = 0;
+  let locked = 0;
+  const vault = { lock: () => locked++, isUnlocked: () => true };
+  const broker = new Broker({ vault, ui: {}, extension: {}, now: () => t, idleMs: Infinity });
+  broker.running = true;
+  t = 20 * 60_000;
+  broker.tick(); // wake noticed mid-request
+  assert.equal(locked, 0);
+  broker.running = false;
+  t += 30_000;
+  broker.tick();
+  assert.equal(locked, 1);
+});
