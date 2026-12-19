@@ -52,7 +52,7 @@ export class NativeDecoder {
 }
 
 const ORIGIN_OPS = ['login', 'code', 'save', 'delete'];
-const ARG_OPS = { search: ['query', 'folder'], folders: [] }; // op -> allowed string args
+const ARG_OPS = { search: ['query', 'folder'], folders: [], health: [] }; // op -> allowed string args
 
 /** Validate a request arriving on the broker socket. Returns a fresh object with known fields only. */
 export function validateRequest(req) {

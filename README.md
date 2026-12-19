@@ -80,7 +80,8 @@ sign in there with nobody to stop it, and email can reset everything else. If a 
 account, blindfill still asks which one. The vault still needs your master password once after Chrome restarts.
 
 Tools: `sign_in(origin)`, `fill_code(origin)`, `save_login(origin)`, `delete_login(origin)`,
-`search_vault(query?, folder?)` and `list_folders()`. The agent opens the login page, calls
+`search_vault(query?, folder?)`, `list_folders()` and `vault_health()` (ids and names of logins with weak, reused or
+year-old passwords, a missing website or username, or a duplicate; never a password). The agent opens the login page, calls
 `sign_in` with the page's origin, and checks the page afterwards. `save_login` stores or fixes a login: you approve with
 Touch ID (always, even for auto-approved sites) and type the username and password into a Mac dialog. It updates the
 saved login with the same username and keeps the old password in Bitwarden's history. `delete_login` moves the login
