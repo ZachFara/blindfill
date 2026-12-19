@@ -86,10 +86,16 @@ prompt a choice. 3 unit tests and 1 e2e test; mutation check: adding `--permanen
   Plans first, then one Touch ID listing every change (max 10, quoted, one line, websites by host; PR 19).
 - `save_secret` and `run_with_secret` (PR 19, 20): keys stored as `env:NAME`; each run approved with the whole command
   shown; output scrubbed (value, base64, URL, hex) over the full output before keeping the last 64 KB.
-- NOT verified live: any of these against the real `bw` and dialogs.
+- Live on the Mac (2026-12-19, owner present), all against the real `bw` through the launchd service:
+  unlock dialog (after the owner's master password change, which needed `bw logout` and `bw login`; PR 23 now logs
+  why an unlock fails), `vault_health`, `save_secret`, `run_with_secret` (the command saw the value, output came back
+  `[secret]`), `search_vault`, `organize` (create folder, move, then trash and delete folder), `list_trash`, and a
+  GitHub sign-in through the Chrome relay (`submitted`, then GitHub's passkey step).
+- Not live tested: `organize` restore, rename and username/notes changes; the idle and sleep lock.
+- `vault_health` cannot find old passwords in an imported vault: imported items have no password revision date, so
+  every password dates from the import.
 
 ## Next
-0. Live test of the service and the vault tools with the owner (MIT-890).
 1. Replace fake-bw output shapes with a redacted capture of real `bw list items` output.
 2. Decide a licence before inviting others (MIT is the usual choice for this kind of tool).
 3. Narrow the pre-fill gap: ask agent vendors for a "no page scripts during fill" hook; meanwhile consider
