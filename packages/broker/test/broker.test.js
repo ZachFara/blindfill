@@ -552,3 +552,11 @@ test('organize shows every change, quoted, with websites by host; a batch too bi
   assert.match(big.data.problems[0], /split/);
   assert.equal(calls.approve.length, 1);
 });
+
+test('run scrubs the whole output before keeping the last 64 KB, so a cut never leaves part of the key', async () => {
+  const { broker } = setup({ items: [keyItem()], autoApprove: () => true });
+  const tail = 'x'.repeat(64 * 1024 - 3);
+  broker.exec = async () => ({ code: 0, stdout: SECRET + tail, stderr: '', timedOut: false });
+  const res = await broker.handle({ op: 'run', args: runArgs });
+  assert.equal(res.data.stdout, ('[secret]' + tail).slice(-64 * 1024));
+});
