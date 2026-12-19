@@ -10,7 +10,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 
-export async function startBroker({ origin, secret }) {
+export async function startBroker({ origin, secret, entry = 'main.js' }) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'blindfill-broker-'));
   const write = (name, body, mode = 0o755) => {
     const p = path.join(tmp, name);
@@ -29,7 +29,9 @@ export async function startBroker({ origin, secret }) {
   const approve = write('approve.sh', `#!/bin/sh\n[ "$(cat '${h.approveFlag}')" = yes ]\n`);
   const master = write('master.sh', '#!/bin/sh\nprintf test-master\n');
   const creds = write('creds.sh', `#!/bin/sh\n[ -s '${h.credsFile}' ] && cat '${h.credsFile}'\n`);
-  const broker = spawn(process.execPath, [path.join(root, 'packages/broker/src/main.js')], {
+  h.socket = socket;
+  h.extSocket = path.join(tmp, 'ext.sock');
+  const broker = spawn(process.execPath, [path.join(root, 'packages/broker/src/', entry)], {
     stdio: ['pipe', 'ignore', 'ignore'],
     env: {
       ...process.env,
@@ -53,6 +55,7 @@ export async function startBroker({ origin, secret }) {
     new StdioClientTransport({ command: process.execPath, args: [path.join(root, 'packages/mcp/src/main.js')], env: { ...process.env, BLINDFILL_SOCKET: socket } }),
   );
   h.mcp = mcp;
+  h.env = broker.spawnargs && { BLINDFILL_SOCKET: socket };
   h.stored = () => (fs.existsSync(h.store) ? fs.readFileSync(h.store, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
   h.call = async (name, args) => {
     const r = await mcp.callTool({ name, arguments: args });
