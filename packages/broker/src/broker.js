@@ -2,14 +2,18 @@
 // Secrets only ever go to `extension.fill`. `handle` answers a status from the closed list, plus `data` for vault
 // reads, which is built only from publicView.
 
-import { isPrivate, parseOrigin, publicView, selectItems, uriMatches, validateRequest, vaultHealth, STATUSES } from '@blindfill/core';
+import { runCommand } from './exec.js';
+import { isPrivate, parseOrigin, publicView, scrub, UNSAFE, selectItems, uriMatches, validateRequest, vaultHealth, STATUSES } from '@blindfill/core';
 
 const GRANT_MS = 2 * 60 * 1000;
+const MAX_CHANGES = 10; // every change must fit in one readable prompt
+// A value as shown in a prompt: quoted, one line, short.
+const show = (v) => `"${String(v ?? '').replace(new RegExp(UNSAFE.source, 'gu'), ' ').slice(0, 80)}"`;
 const SLEEP_GAP_MS = 5 * 60 * 1000; // ticks run every 30 s; a longer gap means the Mac slept
 
 export class Broker {
-  constructor({ vault, ui, extension, now = Date.now, idleMs = Infinity, allowLocalhost = false, holdMs = () => 0, autoApprove = () => false, log = () => {} }) {
-    Object.assign(this, { vault, ui, extension, now, idleMs, allowLocalhost, holdMs, autoApprove, log });
+  constructor({ vault, ui, extension, now = Date.now, exec = runCommand, idleMs = Infinity, allowLocalhost = false, holdMs = () => 0, autoApprove = () => false, log = () => {} }) {
+    Object.assign(this, { vault, ui, extension, now, exec, idleMs, allowLocalhost, holdMs, autoApprove, log });
     this.grants = new Map(); // origin -> { itemId, expires }
     this.running = false;
     this.lastUsed = this.lastTick = now();
@@ -76,6 +80,8 @@ export class Broker {
     }
 
     if (req.op === 'organize') return this.#organize(req.args.actions);
+    if (req.op === 'save_secret') return this.#saveSecret(req.args);
+    if (req.op === 'run') return this.#runWithSecret(req.args);
     if (req.op === 'trash') {
       const folders = await this.#session(() => this.vault.folders());
       const trashed = folders && (await this.#session(() => this.vault.listTrash()));
@@ -188,7 +194,7 @@ export class Broker {
         else {
           const ref = { id: null };
           dirs.set(a.name.toLowerCase(), ref);
-          lines.push(`create folder ${a.name}`);
+          lines.push(`create folder ${show(a.name)}`);
           steps.push(async () => (ref.id = (await this.vault.createFolder(a.name)).id));
         }
       } else if (a.op === 'rename_folder' || a.op === 'delete_folder') {
@@ -198,10 +204,10 @@ export class Broker {
           dirs.delete(a.folder.toLowerCase());
           if (a.op === 'rename_folder') {
             dirs.set(a.name.toLowerCase(), ref);
-            lines.push(`rename folder ${a.folder} to ${a.name}`);
+            lines.push(`rename folder ${show(a.folder)} to ${show(a.name)}`);
             steps.push(() => this.vault.editFolder(ref.id, a.name));
           } else {
-            lines.push(`delete folder ${a.folder} (its logins move to No Folder)`);
+            lines.push(`delete folder ${show(a.folder)} (its logins move to No Folder)`);
             steps.push(() => this.vault.deleteFolder(ref.id));
           }
         }
@@ -209,32 +215,39 @@ export class Broker {
         const ref = a.folder === '' ? { id: null } : dir(a.folder);
         if (!ref) fail('no such folder');
         else {
-          lines.push(`move ${name} to ${a.folder || 'No Folder'}`);
+          lines.push(`move ${show(name)} to ${a.folder ? show(a.folder) : 'No Folder'}`);
           save(it, (x) => (x.folderId = ref.id));
         }
       } else if (a.op === 'rename') {
-        lines.push(`rename ${name} to ${a.name}`);
+        lines.push(`rename ${show(name)} to ${show(a.name)}`);
         save(it, (x) => (x.name = a.name));
       } else if (a.op === 'add_website') {
-        lines.push(`add ${a.uri} to ${name}`);
-        save(it, (x) => (x.login.uris = [...(x.login.uris ?? []), { uri: a.uri, match: null }]));
+        let host;
+        try {
+          host = new URL(a.uri.includes('://') ? a.uri : `https://${a.uri}`).host;
+        } catch {}
+        if (!host) fail('the website must be a URL');
+        else {
+          lines.push(`add website ${show(host)} to ${show(name)}`);
+          save(it, (x) => (x.login.uris = [...(x.login.uris ?? []), { uri: a.uri, match: null }]));
+        }
       } else if (a.op === 'set_username') {
-        lines.push(`set the username of ${name}`);
+        lines.push(`set the username of ${show(name)} to ${show(a.username)}`);
         save(it, (x) => (x.login.username = a.username));
       } else if (a.op === 'set_notes') {
-        lines.push(`set the notes of ${name}`);
+        lines.push(`set the notes of ${show(name)}`);
         save(it, (x) => (x.notes = a.notes || null));
       } else if (a.op === 'trash') {
-        lines.push(`trash ${name}`);
+        lines.push(`trash ${show(name)}`);
         steps.push(() => this.vault.trash(it.id));
       } else if (a.op === 'restore') {
-        lines.push(`restore ${name}`);
+        lines.push(`restore ${show(name)}`);
         steps.push(() => this.vault.restore(it.id));
       }
     }
+    if (lines.length > MAX_CHANGES) problems.unshift(`${lines.length} changes are more than one prompt can show (${MAX_CHANGES}): split the batch`);
     if (problems.length) return { status: 'no_match', data: { problems } };
-    const more = lines.length > 8 ? `; and ${lines.length - 8} more` : '';
-    if ((await this.ui.approve(`allow an agent to change your vault: ${lines.slice(0, 8).join('; ')}${more}`)) !== true) return 'denied';
+    if ((await this.ui.approve(`allow an agent to change your vault: ${lines.join('; ')}`)) !== true) return 'denied';
     let done = 0;
     try {
       for (const step of steps) {
@@ -247,6 +260,60 @@ export class Broker {
     }
     this.grants.clear(); // items may have moved or gone
     return { status: 'ok', data: { done } };
+  }
+
+  // An API key or other secret, stored as a login item named env:NAME with the value as its password (the shape
+  // ~/Ark/dotfiles' Bitwarden-to-Keychain script reads). The value comes from a dialog and goes to bw on stdin.
+  async #saveSecret({ name, folder }) {
+    const folders = await this.#session(() => this.vault.folders());
+    const items = folders && (await this.#session(() => this.vault.listAll()));
+    if (!items) return 'locked';
+    let folderId = null;
+    if (folder !== undefined) {
+      folderId = folders.find((f) => String(f.name).toLowerCase() === folder.toLowerCase())?.id;
+      if (!folderId) return 'no_match';
+    }
+    if ((await this.ui.approve(`allow an agent to save the secret ${name} in Bitwarden (you paste it next)`)) !== true) return 'denied';
+    const value = await this.ui.askSecret(name);
+    if (!value) return 'denied';
+    const same = items.find((it) => it.type === 1 && it.name === `env:${name}`);
+    if (same) {
+      const old = same.login.password;
+      same.login.password = value;
+      if (old) same.passwordHistory = [{ lastUsedDate: new Date(this.now()).toISOString(), password: old }, ...(same.passwordHistory ?? [])];
+      if (folder !== undefined) same.folderId = folderId;
+      await this.vault.edit(same.id, same);
+    } else {
+      await this.vault.create({
+        type: 1,
+        name: `env:${name}`,
+        notes: null,
+        favorite: false,
+        folderId,
+        organizationId: null,
+        collectionIds: null,
+        fields: [],
+        reprompt: 0,
+        login: { username: null, password: value, totp: null, uris: [] },
+      });
+    }
+    return 'saved';
+  }
+
+  // Runs one command with the secret in one environment variable, after a Touch ID prompt that shows the whole command,
+  // every time. The output is scrubbed of the secret, best effort: the prompt is the real guard.
+  async #runWithSecret({ name, env_var, command, cwd = process.env.HOME ?? '/' }) {
+    const items = await this.#session(() => this.vault.listAll());
+    if (!items) return 'locked';
+    const key = items.find((it) => it.type === 1 && it.name === `env:${name}` && it.login?.password);
+    if (!key) return 'no_match';
+    if ((await this.ui.approve(`allow an agent to run this with your ${name} as $${env_var}, in ${cwd}: ${command}`)) !== true) return 'denied';
+    const secret = key.login.password;
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(BW_|BLINDFILL_)/.test(k)));
+    env[env_var] = secret;
+    const r = await this.exec({ command, cwd, env });
+    this.log(`run exit ${r.code}`);
+    return { status: 'ok', data: { exit_code: r.code, stdout: scrub(r.stdout, secret), stderr: scrub(r.stderr, secret), timed_out: r.timedOut } };
   }
 
   async #search({ query, folder }) {

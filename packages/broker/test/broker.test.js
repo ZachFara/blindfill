@@ -410,7 +410,7 @@ test('organize asks Touch ID once with a summary, then applies every action in o
   ]);
   assert.deepEqual(res, { status: 'ok', data: { done: 7 } });
   assert.equal(calls.approve.length, 1);
-  for (const words of ['create folder Work', 'move github to Work', 'rename github', 'trash bank']) assert.ok(calls.approve[0].includes(words), words);
+  for (const words of ['create folder "Work"', 'move "github" to "Work"', 'rename "github"', 'trash "bank"']) assert.ok(calls.approve[0].includes(words), words);
   assert.deepEqual(calls.saved.map((x) => x.op), ['create_folder', 'edit', 'edit', 'edit', 'edit', 'edit', 'trash']);
   const lastA = calls.saved.filter((x) => x.id === A).at(-1).item;
   assert.equal(lastA.folderId, 'f-new');
@@ -460,4 +460,95 @@ test('list_trash answers public views with the deletion date', async () => {
   assert.equal(res.data[0].name, 'old');
   assert.equal(res.data[0].deleted, '2026-12-01');
   assert.ok(!JSON.stringify(res).includes(SECRET));
+});
+
+const KEY_ID = '0b6f7a1e-5555-4c1d-9e6a-000000000005';
+const keyItem = () => ({ id: KEY_ID, type: 1, name: 'env:OPENAI_API_KEY', reprompt: 0, login: { username: null, password: SECRET, uris: [] } });
+const saveSecret = (broker, args) => broker.handle({ op: 'save_secret', args });
+
+test('save_secret creates env:NAME after Touch ID; the value comes from the dialog and never comes back', async () => {
+  const { broker, calls } = setup({ items: [] });
+  broker.ui.askSecret = async (name) => ((calls.secretFor = name), 'new-KEY-value');
+  const res = await saveSecret(broker, { name: 'OPENAI_API_KEY' });
+  assert.deepEqual(res, { status: 'saved' });
+  assert.match(calls.approve[0], /OPENAI_API_KEY/);
+  assert.equal(calls.secretFor, 'OPENAI_API_KEY');
+  assert.equal(calls.saved[0].op, 'create');
+  assert.equal(calls.saved[0].item.name, 'env:OPENAI_API_KEY');
+  assert.equal(calls.saved[0].item.login.password, 'new-KEY-value');
+  assert.equal(calls.saved[0].item.folderId, null);
+});
+
+test('save_secret updates an existing key and keeps the old value in its history', async () => {
+  const { broker, calls } = setup({ items: [keyItem()] });
+  broker.ui.askSecret = async () => 'new-KEY-value';
+  await saveSecret(broker, { name: 'OPENAI_API_KEY' });
+  assert.equal(calls.saved[0].op, 'edit');
+  assert.equal(calls.saved[0].item.login.password, 'new-KEY-value');
+  assert.equal(calls.saved[0].item.passwordHistory[0].password, SECRET);
+});
+
+test('save_secret files into a named folder; an unknown folder changes nothing and asks nothing', async () => {
+  const { broker, calls } = setup({ items: [] });
+  broker.ui.askSecret = async () => 'v';
+  await saveSecret(broker, { name: 'K', folder: 'banking' });
+  assert.equal(calls.saved[0].item.folderId, 'f1');
+  assert.equal((await saveSecret(broker, { name: 'K', folder: 'Nope' })).status, 'no_match');
+  assert.equal(calls.approve.length, 1);
+});
+
+test('save_secret: refused or cancelled, nothing is saved', async () => {
+  const refused = setup({ items: [], approve: false });
+  let asked = 0;
+  refused.broker.ui.askSecret = async () => (asked++, 'v');
+  assert.equal((await saveSecret(refused.broker, { name: 'K' })).status, 'denied');
+  assert.equal(asked, 0);
+  const cancelled = setup({ items: [] });
+  cancelled.broker.ui.askSecret = async () => null;
+  assert.equal((await saveSecret(cancelled.broker, { name: 'K' })).status, 'denied');
+  assert.deepEqual(cancelled.calls.saved, []);
+});
+
+const runArgs = { name: 'OPENAI_API_KEY', env_var: 'OPENAI_API_KEY', command: 'npm test', cwd: '/tmp' };
+
+test('run gives the key to the command only, after Touch ID showing the command, and scrubs the output', async () => {
+  const { broker, calls } = setup({ items: [keyItem()] });
+  process.env.BLINDFILL_TEST_LEAK = 'x';
+  broker.exec = async (job) => ((calls.ran = job), { code: 0, stdout: `key=${job.env.OPENAI_API_KEY}\n`, stderr: '', timedOut: false });
+  const res = await broker.handle({ op: 'run', args: runArgs });
+  delete process.env.BLINDFILL_TEST_LEAK;
+  assert.deepEqual(res, { status: 'ok', data: { exit_code: 0, stdout: 'key=[secret]\n', stderr: '', timed_out: false } });
+  assert.ok(calls.approve[0].includes('npm test') && calls.approve[0].includes('/tmp') && calls.approve[0].includes('OPENAI_API_KEY'));
+  assert.equal(calls.ran.env.OPENAI_API_KEY, SECRET);
+  assert.equal(calls.ran.command, 'npm test');
+  assert.equal(calls.ran.cwd, '/tmp');
+  assert.equal(calls.ran.env.BLINDFILL_TEST_LEAK, undefined, 'the broker environment is not passed on');
+});
+
+test('run: an unknown key asks nothing; refused, nothing runs; it asks every time', async () => {
+  const none = setup({ items: [] });
+  none.broker.exec = async () => assert.fail('ran');
+  assert.equal((await none.broker.handle({ op: 'run', args: runArgs })).status, 'no_match');
+  assert.deepEqual(none.calls.approve, []);
+  const refused = setup({ items: [keyItem()], approve: false });
+  refused.broker.exec = async () => assert.fail('ran');
+  assert.equal((await refused.broker.handle({ op: 'run', args: runArgs })).status, 'denied');
+  const twice = setup({ items: [keyItem()], autoApprove: () => true });
+  twice.broker.exec = async () => ({ code: 0, stdout: '', stderr: '', timedOut: false });
+  await twice.broker.handle({ op: 'run', args: runArgs });
+  await twice.broker.handle({ op: 'run', args: runArgs });
+  assert.equal(twice.calls.approve.length, 2);
+});
+
+test('organize shows every change, quoted, with websites by host; a batch too big for one prompt is refused', async () => {
+  const { broker, calls } = setup({ items: [named(A, 'github')] });
+  await organize(broker, [{ op: 'add_website', id: A, uri: 'https://github.com.evil.example/login?x=1' }, { op: 'rename', id: A, name: 'GitHub' }]);
+  assert.match(calls.approve[0], /add website "github\.com\.evil\.example" to "github"/);
+  assert.match(calls.approve[0], /rename "github" to "GitHub"/);
+  const bad = await organize(broker, [{ op: 'add_website', id: A, uri: 'not a url' }]);
+  assert.equal(bad.status, 'no_match');
+  const big = await organize(broker, Array.from({ length: 11 }, (_, i) => ({ op: 'rename', id: A, name: `n${i}` })));
+  assert.equal(big.status, 'no_match');
+  assert.match(big.data.problems[0], /split/);
+  assert.equal(calls.approve.length, 1);
 });

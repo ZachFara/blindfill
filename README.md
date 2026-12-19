@@ -84,7 +84,9 @@ sign in there with nobody to stop it, and email can reset everything else. If a 
 account, blindfill still asks which one. The vault still needs your master password once after Chrome restarts.
 
 Tools: `sign_in(origin)`, `fill_code(origin)`, `save_login(origin)`, `delete_login(origin)`,
-`search_vault(query?, folder?)`, `list_folders()`, `list_trash()`, `organize(actions)` (folders, moving, renaming,
+`search_vault(query?, folder?)`, `list_folders()`, `list_trash()`, `save_secret(name)` (you paste an API key into a dialog; stored as `env:NAME`),
+`run_with_secret(name, command)` (runs one approved command with the key in its environment, output scrubbed),
+`organize(actions)` (folders, moving, renaming,
 websites, usernames, notes, trash and restore, one Touch ID per batch) and `vault_health()` (ids and names of logins with weak, reused or
 year-old passwords, a missing website or username, or a duplicate; never a password). The agent opens the login page, calls
 `sign_in` with the page's origin, and checks the page afterwards. `save_login` stores or fixes a login: you approve with
