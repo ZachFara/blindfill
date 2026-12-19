@@ -3,72 +3,21 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { Client } from '@modelcontextprotocol/client';
-import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+import { startBroker } from './fixtures/broker-harness.js';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const ORIGIN = 'http://127.0.0.1:4567';
 const OLD = `old-${Math.random().toString(36).slice(2)}`;
 const NEW = `new-${Math.random().toString(36).slice(2)}-Zq9!`;
 
-let tmp, broker, mcp, logFile, bwLog, store, approveFlag, credsFile;
-
-const write = (name, body, mode = 0o755) => {
-  const p = path.join(tmp, name);
-  fs.writeFileSync(p, body, { mode });
-  return p;
-};
-const stored = () => (fs.existsSync(store) ? fs.readFileSync(store, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
-
-async function call(origin, name = 'save_login') {
-  const r = await mcp.callTool({ name, arguments: { origin } });
-  return { status: r.structuredContent?.status, raw: JSON.stringify(r) };
-}
+let h, logFile, bwLog, approveFlag, credsFile, stored;
+const call = async (origin, name = 'save_login') => h.call(name, { origin });
 
 before(async () => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'blindfill-save-'));
-  const socket = path.join(tmp, 'broker.sock');
-  logFile = path.join(tmp, 'broker.log');
-  bwLog = path.join(tmp, 'bw.log');
-  store = path.join(tmp, 'store.jsonl');
-  approveFlag = write('approve-flag', 'yes', 0o644);
-  credsFile = write('creds', '', 0o600);
-  const approve = write('approve.sh', `#!/bin/sh\n[ "$(cat '${approveFlag}')" = yes ]\n`);
-  const master = write('master.sh', '#!/bin/sh\nprintf test-master\n');
-  const creds = write('creds.sh', `#!/bin/sh\n[ -s '${credsFile}' ] && cat '${credsFile}'\n`);
-  broker = spawn(process.execPath, [path.join(root, 'packages/broker/src/main.js')], {
-    stdio: ['pipe', 'ignore', 'ignore'],
-    env: {
-      ...process.env,
-      BLINDFILL_SOCKET: socket,
-      BLINDFILL_LOG: logFile,
-      BLINDFILL_ALLOW_LOCALHOST: '1',
-      BLINDFILL_BW: path.join(root, 'test/e2e/fixtures/fake-bw.js'),
-      BLINDFILL_APPROVE_CMD: approve,
-      BLINDFILL_MASTER_CMD: master,
-      BLINDFILL_LOGIN_CMD: creds,
-      FAKE_SITE: ORIGIN,
-      FAKE_SECRET: OLD,
-      FAKE_BW_LOG: bwLog,
-      FAKE_BW_STORE: store,
-    },
-  });
-  for (let i = 0; i < 100 && !fs.existsSync(socket); i++) await new Promise((r) => setTimeout(r, 100));
-  assert.ok(fs.existsSync(socket), 'broker socket never appeared');
-  mcp = new Client({ name: 'e2e-agent', version: '0.0.0' });
-  await mcp.connect(
-    new StdioClientTransport({ command: process.execPath, args: [path.join(root, 'packages/mcp/src/main.js')], env: { ...process.env, BLINDFILL_SOCKET: socket } }),
-  );
+  h = await startBroker({ origin: ORIGIN, secret: OLD });
+  ({ logFile, bwLog, approveFlag, credsFile, stored } = h);
 });
 
-after(async () => {
-  await mcp?.close();
-  broker?.kill();
-});
+after(async () => h?.stop());
 
 test('save_login stores a new login with the website and username; the agent gets only "saved"', async () => {
   fs.writeFileSync(credsFile, `new@example.com\n${NEW}\n`);

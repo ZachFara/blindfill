@@ -39,7 +39,7 @@ export class ExtensionLink {
   }
 }
 
-/** Listen for newline-delimited JSON requests. `handle` returns {status}. */
+/** Listen for newline-delimited JSON requests. `handle` returns {status} or, for vault reads, {status, data}. */
 export function listenSocket(socketPath, handle) {
   fs.mkdirSync(path.dirname(socketPath), { recursive: true, mode: 0o700 });
   fs.chmodSync(path.dirname(socketPath), 0o700);
@@ -62,7 +62,7 @@ export function listenSocket(socketPath, handle) {
         } catch {
           res = { status: 'error' };
         }
-        conn.write(`${JSON.stringify({ status: res.status })}\n`);
+        conn.write(`${JSON.stringify(res.data === undefined ? { status: res.status } : { status: res.status, data: res.data })}\n`);
       }
     });
     conn.on('error', () => {});

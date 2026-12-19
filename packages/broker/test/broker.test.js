@@ -26,6 +26,8 @@ function setup({ items = [item('1', 'zach@example.com', 'https://github.com', 'o
       if (staleSessions-- > 0) throw Object.assign(new Error('bw failed'), { code: 'bw_exit_1' });
       return structuredClone(items);
     },
+    listAll: async ({ folderId } = {}) => structuredClone(items).filter((it) => !folderId || it.folderId === folderId),
+    folders: async () => [{ id: 'f1', name: 'Banking' }],
     totp: async () => CODE,
     create: async (item) => calls.saved.push({ op: 'create', item }),
     edit: async (id, item) => calls.saved.push({ op: 'edit', id, item }),
@@ -230,4 +232,21 @@ test('delete refused: nothing moves; a subdomain never deletes the parent site l
   const sub = setup({ items: [item('1', 'zach@example.com', 'google.com')] });
   assert.deepEqual(await sub.broker.handle({ op: 'delete', origin: 'https://accounts.google.com' }), { status: 'no_match' });
   assert.equal(refused.calls.saved.length + sub.calls.saved.length, 0);
+});
+
+test('search answers ok with public views only, and filters by folder name', async () => {
+  const priv = { ...item('2', 'secret@example.com', 'https://bank.example'), reprompt: 1, folderId: 'f1' };
+  const { broker } = setup({ items: [item('1', 'zach@example.com', 'https://github.com'), priv] });
+  const all = await broker.handle({ op: 'search', args: {} });
+  assert.equal(all.status, 'ok');
+  assert.deepEqual(all.data.map((v) => v.id), ['1', '2']);
+  assert.ok(!JSON.stringify(all).includes(SECRET) && !JSON.stringify(all).includes('secret@example.com'));
+  const banking = await broker.handle({ op: 'search', args: { folder: 'Banking' } });
+  assert.deepEqual(banking.data.map((v) => v.id), ['2']);
+  assert.equal(banking.data[0].folder, 'Banking');
+});
+
+test('a sign-in status never carries data', async () => {
+  const { broker } = setup();
+  assert.deepEqual(Object.keys(await broker.handle({ op: 'login', origin: 'https://github.com' })), ['status']);
 });

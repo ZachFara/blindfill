@@ -34,7 +34,8 @@ const INSTRUCTIONS = `Use blindfill whenever a site in the person's Chrome needs
 3. Read the page to see whether it worked. On username_only, call sign_in again on the password page.
 4. If the site asks for a one-time code, call fill_code once. A passkey, security key or failed fill_code is for the person: ask them to finish that step.
 5. To store or fix a login, call save_login with the origin. The person types it into a Mac dialog; never ask for it in chat. To remove one, call delete_login: it goes to Bitwarden's trash.
-6. On denied, stop and do not retry. On no_match, tell the person the login is missing from Bitwarden or has no website saved. On error, ask them to sign in themselves.`;
+6. To look things up, use search_vault and list_folders: they never return passwords or codes. Items marked private show only name, folder and websites; leave them alone unless the person asks.
+7. On denied, stop and do not retry. On no_match, tell the person the login is missing from Bitwarden or has no website saved. On error, ask them to sign in themselves.`;
 
 function socketPath(env = process.env) {
   if (env.BLINDFILL_SOCKET) return env.BLINDFILL_SOCKET;
@@ -44,23 +45,24 @@ function socketPath(env = process.env) {
     : path.join(home, '.local', 'state', 'blindfill', 'broker.sock');
 }
 
-function ask(op, origin) {
+function ask(op, origin, args) {
   return new Promise((resolve) => {
     const conn = net.createConnection(socketPath());
     let buf = '';
-    const done = (status) => {
+    const done = (status, data) => {
       conn.destroy();
-      resolve(status);
+      resolve({ status, data });
     };
     conn.setTimeout(6 * 60_000, () => done('error')); // long: the person may take a while to approve
     conn.on('error', () => done('no_extension'));
-    conn.on('connect', () => conn.write(`${JSON.stringify({ op, origin })}\n`));
+    conn.on('connect', () => conn.write(`${JSON.stringify({ op, origin, args })}\n`));
     conn.on('data', (d) => {
       buf += d;
       const nl = buf.indexOf('\n');
       if (nl < 0) return;
       try {
-        done(String(JSON.parse(buf.slice(0, nl)).status));
+        const res = JSON.parse(buf.slice(0, nl));
+        done(String(res.status), res.data);
       } catch {
         done('error');
       }
@@ -68,7 +70,7 @@ function ask(op, origin) {
   });
 }
 
-function reply(status) {
+function reply({ status }) {
   const known = Object.hasOwn(HELP, status) ? status : 'error';
   return {
     content: [{ type: 'text', text: `${known}: ${HELP[known]}` }],
@@ -80,6 +82,14 @@ function reply(status) {
 const originArg = z.object({
   origin: z.string().describe('Origin of the page with the login form, for example https://github.com'),
 });
+
+// Vault reads: the broker builds data from its public view of each item (no passwords, codes or private details).
+function replyData(res) {
+  if (res.status !== 'ok') return reply(res);
+  return { content: [{ type: 'text', text: JSON.stringify(res.data) }], structuredContent: { status: 'ok', data: res.data } };
+}
+
+const dataOut = z.object({ status: z.string(), data: z.any().optional() });
 
 export function createServer() {
   const server = new McpServer({ name: 'blindfill', version: '0.1.0' }, { instructions: INSTRUCTIONS });
@@ -122,6 +132,24 @@ export function createServer() {
       outputSchema: z.object({ status: z.string() }),
     },
     async ({ origin }) => reply(await ask('delete', origin)),
+  );
+  server.registerTool(
+    'search_vault',
+    {
+      description:
+        "Search the person's Bitwarden vault. Returns items with id, type, name, folder, websites, and for non-private items the username, notes, text fields and flags (has_password, has_totp, passkeys). Never passwords, codes, card or identity details. Private items (re-prompt ticked) show only name, folder and websites.",
+      inputSchema: z.object({
+        query: z.string().max(200).optional().describe('Text to match in names, usernames and websites'),
+        folder: z.string().max(200).optional().describe('Only items in this folder (by name)'),
+      }),
+      outputSchema: dataOut,
+    },
+    async ({ query, folder }) => replyData(await ask('search', undefined, { query, folder })),
+  );
+  server.registerTool(
+    'list_folders',
+    { description: "List the folders in the person's Bitwarden vault (id and name).", inputSchema: z.object({}), outputSchema: dataOut },
+    async () => replyData(await ask('folders', undefined, {})),
   );
   return server;
 }

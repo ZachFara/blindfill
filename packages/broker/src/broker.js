@@ -1,7 +1,8 @@
 // The decision logic: validate, unlock, match, approve, hand the secret to the extension, answer with a status.
-// Secrets only ever go to `extension.fill`. Everything returned from `handle` is a status from the closed list.
+// Secrets only ever go to `extension.fill`. `handle` answers a status from the closed list, plus `data` for vault
+// reads, which is built only from publicView.
 
-import { parseOrigin, selectItems, uriMatches, validateRequest, STATUSES } from '@blindfill/core';
+import { parseOrigin, publicView, selectItems, uriMatches, validateRequest, STATUSES } from '@blindfill/core';
 
 const GRANT_MS = 2 * 60 * 1000;
 
@@ -17,9 +18,11 @@ export class Broker {
     this.running = true;
     const id = Math.random().toString(36).slice(2, 8);
     try {
-      const status = await this.#run(raw);
+      const out = await this.#run(raw);
+      const { status, data } = typeof out === 'string' ? { status: out } : out;
       this.log(`req ${id} done: ${status}`);
-      return { status: STATUSES.includes(status) ? status : 'error' };
+      if (!STATUSES.includes(status)) return { status: 'error' };
+      return data === undefined ? { status } : { status, data };
     } catch (err) {
       this.log(`req ${id} failed: ${err?.code ?? err?.name ?? 'error'}`); // never log the message: it may echo input
       return { status: 'error' };
@@ -30,11 +33,18 @@ export class Broker {
 
   async #run(raw) {
     const req = validateRequest(raw);
-    const origin = parseOrigin(req.origin, { allowLocalhost: this.allowLocalhost });
+    const origin = req.origin === undefined ? null : parseOrigin(req.origin, { allowLocalhost: this.allowLocalhost });
 
     if (!this.vault.isUnlocked()) {
       const ok = await this.vault.unlock();
       if (ok === false || !this.vault.isUnlocked()) return 'locked';
+    }
+
+    if (req.op === 'search') return this.#search(req.args);
+    if (req.op === 'folders') {
+      const folders = await this.#session(() => this.vault.folders());
+      if (folders === null) return 'locked';
+      return { status: 'ok', data: folders.map((f) => ({ id: String(f.id), name: String(f.name) })) };
     }
 
     if (req.op === 'save') return this.#save(origin);
@@ -72,16 +82,35 @@ export class Broker {
     return typeof reply?.status === 'string' ? reply.status : 'error';
   }
 
-  async #list(origin) {
+  #list(origin) {
+    return this.#session(() => this.vault.list(origin));
+  }
+
+  // Runs a vault call; null if the vault could not be unlocked again.
+  async #session(fn) {
     try {
-      return await this.vault.list(origin);
+      return await fn();
     } catch {
       // The session went stale (another bw unlock, or bw logged out): drop it and unlock once more.
       this.vault.lock();
       const ok = await this.vault.unlock();
       if (ok === false || !this.vault.isUnlocked()) return null;
-      return this.vault.list(origin);
+      return fn();
     }
+  }
+
+  async #search({ query, folder }) {
+    const folders = await this.#session(() => this.vault.folders());
+    if (folders === null) return 'locked';
+    const names = Object.fromEntries(folders.map((f) => [f.id, f.name]));
+    let folderId;
+    if (folder !== undefined) {
+      folderId = folders.find((f) => String(f.name).toLowerCase() === folder.toLowerCase())?.id;
+      if (!folderId) return 'no_match';
+    }
+    const items = await this.#session(() => this.vault.listAll({ search: query, folderId }));
+    if (items === null) return 'locked';
+    return { status: 'ok', data: (Array.isArray(items) ? items : []).map((it) => publicView(it, names)) };
   }
 
   // The person types the login into a dialog; it goes from there to bw's stdin and nowhere else.
