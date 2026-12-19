@@ -9,8 +9,8 @@ function item(id, username, uri, totp = null) {
   return { id, name: `item ${id}`, type: 1, login: { username, password: SECRET, totp, uris: [{ uri, match: null }] } };
 }
 
-function setup({ items = [item('1', 'zach@example.com', 'https://github.com', 'otpauth://x')], approve = true, pick = 0, fillStatus = 'submitted', staleSessions = 0 } = {}) {
-  const calls = { approve: [], choose: [], fills: [], unlock: 0, list: 0 };
+function setup({ items = [item('1', 'zach@example.com', 'https://github.com', 'otpauth://x')], approve = true, pick = 0, fillStatus = 'submitted', staleSessions = 0, creds = { username: 'zach@example.com', password: 'n3w-SECRET' }, autoApprove = () => false } = {}) {
+  const calls = { approve: [], choose: [], fills: [], unlock: 0, list: 0, saved: [], asked: 0 };
   let unlocked = false;
   const vault = {
     isUnlocked: () => unlocked,
@@ -27,6 +27,8 @@ function setup({ items = [item('1', 'zach@example.com', 'https://github.com', 'o
       return structuredClone(items);
     },
     totp: async () => CODE,
+    create: async (item) => calls.saved.push({ op: 'create', item }),
+    edit: async (id, item) => calls.saved.push({ op: 'edit', id, item }),
   };
   const ui = {
     approve: async (text) => {
@@ -37,6 +39,10 @@ function setup({ items = [item('1', 'zach@example.com', 'https://github.com', 'o
       calls.choose.push(opts);
       return pick;
     },
+    askLogin: async () => {
+      calls.asked++;
+      return creds;
+    },
   };
   const extension = {
     fill: async (msg) => {
@@ -44,7 +50,7 @@ function setup({ items = [item('1', 'zach@example.com', 'https://github.com', 'o
       return { status: fillStatus };
     },
   };
-  const broker = new Broker({ vault, ui, extension, now: () => 1000 });
+  const broker = new Broker({ vault, ui, extension, now: () => 1000, autoApprove });
   return { broker, calls };
 }
 
@@ -162,4 +168,42 @@ test('a stale bw session is dropped and the vault unlocked again, so no Chrome r
   assert.deepEqual(first, { status: 'submitted' });
   assert.equal(calls.unlock, 2);
   assert.equal(calls.list, 2);
+});
+
+test('save always asks for approval, even on an auto-approved site, and answers only "saved"', async () => {
+  const { broker, calls } = setup({ items: [], autoApprove: () => true });
+  const res = await broker.handle({ op: 'save', origin: 'https://example.com' });
+  assert.deepEqual(res, { status: 'saved' });
+  assert.equal(calls.approve.length, 1);
+  assert.match(calls.approve[0], /save.*example\.com/);
+  assert.equal(calls.saved[0].op, 'create');
+  assert.equal(calls.saved[0].item.login.password, 'n3w-SECRET');
+  assert.deepEqual(calls.saved[0].item.login.uris, [{ uri: 'https://example.com', match: null }]);
+  assert.equal(calls.fills.length, 0);
+});
+
+test('save updates the item with the same username and keeps the old password in its history', async () => {
+  const { broker, calls } = setup();
+  assert.deepEqual(await broker.handle({ op: 'save', origin: 'https://github.com' }), { status: 'saved' });
+  assert.equal(calls.saved[0].op, 'edit');
+  assert.equal(calls.saved[0].id, '1');
+  assert.equal(calls.saved[0].item.login.password, 'n3w-SECRET');
+  assert.equal(calls.saved[0].item.passwordHistory[0].password, SECRET);
+});
+
+test('save is denied without asking for the login when approval is refused, and when the dialog is cancelled', async () => {
+  const refused = setup({ approve: false });
+  assert.deepEqual(await refused.broker.handle({ op: 'save', origin: 'https://github.com' }), { status: 'denied' });
+  assert.equal(refused.calls.asked, 0);
+  const cancelled = setup({ creds: null });
+  assert.deepEqual(await cancelled.broker.handle({ op: 'save', origin: 'https://github.com' }), { status: 'denied' });
+  assert.equal(cancelled.calls.saved.length + refused.calls.saved.length, 0);
+});
+
+test('after a save the next sign-in looks the login up again instead of reusing the grant', async () => {
+  const { broker, calls } = setup();
+  await broker.handle({ op: 'login', origin: 'https://github.com' });
+  await broker.handle({ op: 'save', origin: 'https://github.com' });
+  await broker.handle({ op: 'login', origin: 'https://github.com' });
+  assert.equal(calls.approve.filter((t) => /sign in/.test(t)).length, 2);
 });

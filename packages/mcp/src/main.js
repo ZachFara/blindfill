@@ -11,6 +11,7 @@ import * as z from 'zod/v4';
 const HELP = {
   submitted: 'Filled and submitted. Check the page to see whether the sign-in worked.',
   submitted_hold: 'Filled and submitted (hold mode). Check the page.',
+  saved: 'Saved to Bitwarden. Call sign_in to use it.',
   username_only: 'Only a username field was on the page; it was filled and submitted. Call sign_in again on the password page.',
   denied: 'The person declined, or cancelled the prompt. Do not retry unless they ask.',
   no_match: 'No saved Bitwarden login matches this origin.',
@@ -31,7 +32,8 @@ const INSTRUCTIONS = `Use blindfill whenever a site in the person's Chrome needs
 2. Call sign_in with the origin, e.g. https://github.com. Do not read the page or take screenshots until it returns.
 3. Read the page to see whether it worked. On username_only, call sign_in again on the password page.
 4. If the site asks for a one-time code, call fill_code once. A passkey, security key or failed fill_code is for the person: ask them to finish that step.
-5. On denied, stop and do not retry. On no_match, tell the person the login is missing from Bitwarden or has no website saved. On error, ask them to sign in themselves.`;
+5. To store or fix a login, call save_login with the origin. The person types it into a Mac dialog; never ask for it in chat.
+6. On denied, stop and do not retry. On no_match, tell the person the login is missing from Bitwarden or has no website saved. On error, ask them to sign in themselves.`;
 
 function socketPath(env = process.env) {
   if (env.BLINDFILL_SOCKET) return env.BLINDFILL_SOCKET;
@@ -70,7 +72,7 @@ function reply(status) {
   return {
     content: [{ type: 'text', text: `${known}: ${HELP[known]}` }],
     structuredContent: { status: known },
-    isError: !['submitted', 'submitted_hold', 'username_only'].includes(known),
+    isError: !['submitted', 'submitted_hold', 'username_only', 'saved'].includes(known),
   };
 }
 
@@ -99,6 +101,16 @@ export function createServer() {
       outputSchema: z.object({ status: z.string() }),
     },
     async ({ origin }) => reply(await ask('code', origin)),
+  );
+  server.registerTool(
+    'save_login',
+    {
+      description:
+        "Save a login for this origin to the person's Bitwarden. They approve with Touch ID and type the username and password into a Mac dialog; you never see them. Updates the saved login with the same username, keeping the old password in Bitwarden's history.",
+      inputSchema: originArg,
+      outputSchema: z.object({ status: z.string() }),
+    },
+    async ({ origin }) => reply(await ask('save', origin)),
   );
   return server;
 }
