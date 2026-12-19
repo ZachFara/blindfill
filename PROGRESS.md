@@ -40,18 +40,24 @@ Worked:
 - A probe on github.com/login (network stubbed, dummy values) showed GitHub does not cancel or defer the submit and
   the password is still in the field when the POST body is built, so atomic mode fits GitHub.
 Did not work:
-- GitHub answered "Incorrect username or password": the saved Bitwarden password is wrong (see probe above).
+- GitHub answered "Incorrect username or password". The owner confirmed the password in the app is right. Cause:
+  the broker synced bw only at unlock, so it kept filling the stale local copy. A dummy-value replay of the real
+  fillInPage on github.com/login showed the right fields go into the POST body and the hidden bot-trap stays empty.
+  Fixed: list now syncs first. Retest 2026-12-19: `submitted`, GitHub accepted the password and moved to its
+  passkey 2FA page (owner completes that; blindfill does not do passkeys).
 - The vault item had no URI and no username (imported data), so the first try was `no_match`. Fixed in Bitwarden.
 - `fill_code` failed with bw exit 1: the account is free and the vault shows TOTP as a Premium feature (likely
   cause; the bw error text was not read, by design).
 - bw logged the CLI out at the first unlock (expired login), and every later `bw unlock` elsewhere invalidated the
   broker's session. bw then waited on a hidden master password prompt until the 60 s timeout, and the broker kept the
   dead session until Chrome restarted. Fixed on fix/bw-session-recovery: every bw call passes `--nointeraction`,
-  and a failed list drops the session and unlocks once more (2 new unit tests, 33 total; e2e not rerun on the Mac).
+  and a failed list drops the session and unlocks once more (3 new unit tests, 34 total; e2e not rerun on the Mac).
+- Two tabs on one origin in different windows give `ambiguous_tab` until one is in front; expected, but agents
+  should close stale login tabs first.
 - CI: the workflow is registered and active but has never run, on push or on PRs. Not investigated.
 
 ## Next
-1. Correct the saved GitHub password, then retest; then a non-listed site to test the Touch ID prompt.
+1. Test a non-listed site to see the Touch ID prompt.
 2. Replace fake-bw output shapes with a redacted capture of real `bw list items` output.
 3. Decide a licence before inviting others (MIT is the usual choice for this kind of tool).
 4. Narrow the pre-fill gap: ask agent vendors for a "no page scripts during fill" hook; meanwhile consider
