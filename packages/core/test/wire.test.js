@@ -21,10 +21,11 @@ test('native decoder rejects oversized frames', () => {
   assert.throws(() => d.push(head), /too large/);
 });
 
-test('validateRequest accepts the three ops and nothing else', () => {
+test('validateRequest accepts the four ops and nothing else', () => {
   assert.deepEqual(validateRequest({ op: 'login', origin: 'https://a.com' }), { op: 'login', origin: 'https://a.com' });
   assert.deepEqual(validateRequest({ op: 'save', origin: 'https://a.com' }), { op: 'save', origin: 'https://a.com' });
-  assert.ok(STATUSES.includes('saved'));
+  assert.ok(STATUSES.includes('saved') && STATUSES.includes('deleted'));
+  assert.equal(validateRequest({ op: 'delete', origin: 'https://a.com' }).op, 'delete');
   assert.deepEqual(validateRequest({ op: 'code', origin: 'https://a.com' }), { op: 'code', origin: 'https://a.com' });
   assert.throws(() => validateRequest({ op: 'dump', origin: 'https://a.com' }), /op/);
   assert.throws(() => validateRequest({ op: 'login' }), /origin/);

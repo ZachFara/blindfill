@@ -24,8 +24,8 @@ const write = (name, body, mode = 0o755) => {
 };
 const stored = () => (fs.existsSync(store) ? fs.readFileSync(store, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 
-async function call(origin) {
-  const r = await mcp.callTool({ name: 'save_login', arguments: { origin } });
+async function call(origin, name = 'save_login') {
+  const r = await mcp.callTool({ name, arguments: { origin } });
   return { status: r.structuredContent?.status, raw: JSON.stringify(r) };
 }
 
@@ -108,4 +108,13 @@ test('nothing secret in the broker log or on the bw command lines', () => {
   assert.ok(!log.includes(NEW) && !log.includes(OLD) && !log.includes('test-master'), 'secret in broker log');
   const bw = fs.readFileSync(bwLog, 'utf8');
   for (const s of [NEW, OLD, 'test-master', 'FAKE-SESSION-KEY']) assert.ok(!bw.includes(s), `${s.slice(0, 4)}... on a bw command line`);
+});
+
+test('delete_login moves the saved login to the trash, never permanently', async () => {
+  fs.writeFileSync(approveFlag, 'no');
+  assert.equal((await call(ORIGIN, 'delete_login')).status, 'denied');
+  fs.writeFileSync(approveFlag, 'yes');
+  const r = await call(ORIGIN, 'delete_login');
+  assert.equal(r.status, 'deleted');
+  assert.deepEqual(stored().at(-1), { op: 'delete', id: '0b6f7a1e-1111-4c1d-9e6a-000000000001', permanent: false });
 });

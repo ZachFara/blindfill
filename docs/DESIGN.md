@@ -49,8 +49,9 @@ agent ──MCP stdio──▶ blindfill-mcp ──unix socket──▶ broker (
   in a native macOS dialog, held in memory only), runs the approval prompt, looks up the item and sends the secret to
   the extension. It also listens on a user-only unix socket for requests from the MCP server, and answers them with a
   status only.
-- `packages/mcp`: the MCP server the agent talks to. Three tools: `sign_in(origin)`, `fill_code(origin)` and
-  `save_login(origin)` (the person types the login into a dialog; the broker writes it to bw on stdin).
+- `packages/mcp`: the MCP server the agent talks to. Four tools: `sign_in(origin)`, `fill_code(origin)`,
+  `save_login(origin)` (the person types the login into a dialog; the broker writes it to bw on stdin) and
+  `delete_login(origin)` (moves the exact-site login to Bitwarden's trash, never permanently). Writes always need Touch ID.
 - `extension/`: Manifest V3 extension. Holds no vault. Receives one fill at a time and injects a single function.
 - `helpers/approve`: a Swift script that shows the Touch ID prompt (LocalAuthentication). Falls back to a dialog.
 
@@ -112,7 +113,7 @@ Not guaranteed (known limits, stated plainly):
 - Auto-approve: origins listed in `config.json` under `autoApprove` skip the approval prompt (exact https origins,
   no wildcards). Matching, frame and tab rules are unchanged, and an account choice still prompts. This trades the
   only defense against a misled agent for unattended use, so the README tells people to keep high-value sites off it.
-- The agent gets only a status: `submitted`, `submitted_hold`, `username_only`, `saved`, `denied`, `no_match`, `no_tab`,
+- The agent gets only a status: `submitted`, `submitted_hold`, `username_only`, `saved`, `deleted`, `denied`, `no_match`, `no_tab`,
   `ambiguous_tab`, `no_form`, `origin_changed`, `tampered`, `locked`, `error`. It never gets the item name or username.
 
 ## 7. Setup on a Mac

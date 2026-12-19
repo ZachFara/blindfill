@@ -65,6 +65,12 @@ export class BwVault {
     await run(this.bin, ['create', 'item'], { BW_SESSION: this.session }, encode(item));
   }
 
+  // Bitwarden's trash, never --permanent: restorable for 30 days.
+  async trash(id) {
+    if (!ITEM_ID.test(id)) throw new Error('bad item id');
+    await run(this.bin, ['delete', 'item', id], { BW_SESSION: this.session });
+  }
+
   async edit(id, item) {
     if (!ITEM_ID.test(id)) throw new Error('bad item id');
     await run(this.bin, ['edit', 'item', id], { BW_SESSION: this.session }, encode(item));

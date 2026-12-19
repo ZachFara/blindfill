@@ -38,6 +38,7 @@ export class Broker {
     }
 
     if (req.op === 'save') return this.#save(origin);
+    if (req.op === 'delete') return this.#delete(origin);
 
     const listed = await this.#list(origin);
     if (listed === null) return 'locked';
@@ -93,10 +94,7 @@ export class Broker {
     const username = creds.username ?? '';
     const listed = await this.#list(origin);
     if (listed === null) return 'locked';
-    const same = (Array.isArray(listed) ? listed : []).find(
-      // Exact scheme and host only (Bitwarden match type 1): a save for a subdomain must not overwrite the parent's login.
-      (it) => it?.type === 1 && (it.login?.username ?? '') === username && (it.login.uris ?? []).some((u) => uriMatches({ uri: u?.uri, match: 1 }, origin)),
-    );
+    const same = this.#exact(listed, origin).find((it) => (it.login?.username ?? '') === username);
     if (same) {
       const old = same.login.password;
       same.login.password = creds.password;
@@ -120,6 +118,29 @@ export class Broker {
     }
     this.grants.delete(origin);
     return 'saved';
+  }
+
+  async #delete(origin) {
+    const listed = await this.#list(origin);
+    if (listed === null) return 'locked';
+    const items = this.#exact(listed, origin);
+    if (items.length === 0) return 'no_match';
+    const item = await this.#pick(items);
+    if (!item) return 'denied';
+    const host = new URL(origin).host;
+    const who = item.login.username || 'the saved account';
+    // Never auto-approved, like save.
+    if ((await this.ui.approve(`allow an agent to trash your ${host} login (${who}); Bitwarden keeps it 30 days`)) !== true) return 'denied';
+    await this.vault.trash(item.id);
+    this.grants.delete(origin);
+    return 'deleted';
+  }
+
+  // Writes touch only logins saved for this exact scheme and host (Bitwarden match type 1), never a parent domain's.
+  #exact(listed, origin) {
+    return (Array.isArray(listed) ? listed : []).filter(
+      (it) => it?.type === 1 && (it.login?.uris ?? []).some((u) => uriMatches({ uri: u?.uri, match: 1 }, origin)),
+    );
   }
 
   #granted(origin, items) {

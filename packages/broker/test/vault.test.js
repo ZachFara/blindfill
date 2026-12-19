@@ -48,3 +48,15 @@ test('create and edit send the item on stdin as base64 JSON, never on the comman
   }
   await assert.rejects(vault.edit('not an id; rm -rf', item));
 });
+
+test('trash runs bw delete item without --permanent, with a checked id', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bf-vault-'));
+  const log = path.join(dir, 'args');
+  const bin = path.join(dir, 'bw');
+  fs.writeFileSync(bin, `#!/bin/sh\necho "$@" >> '${log}'\n`, { mode: 0o755 });
+  const vault = new BwVault({ bin, askMaster: async () => null });
+  vault.session = 'not-a-real-session';
+  await vault.trash('0f0f0f0f-0000-0000-0000-000000000000');
+  assert.equal(fs.readFileSync(log, 'utf8').trim(), 'delete item 0f0f0f0f-0000-0000-0000-000000000000 --nointeraction');
+  await assert.rejects(vault.trash('x; rm -rf ~'));
+});
