@@ -44,3 +44,35 @@ test('vault_health answers by name and never with a password', async () => {
   assert.deepEqual(Object.keys(r.data).sort(), ['duplicates', 'missing_username', 'missing_website', 'old', 'reused', 'weak']);
   assert.ok(!r.raw.includes(SECRET));
 });
+
+test('organize applies a batch through bw after one approval and returns no secret', async () => {
+  const site = '0b6f7a1e-1111-4c1d-9e6a-000000000001';
+  const r = await h.call('organize', { actions: [{ op: 'create_folder', name: 'Work' }, { op: 'move', id: site, folder: 'Work' }, { op: 'rename', id: site, name: 'renamed' }] });
+  assert.equal(r.status, 'ok');
+  assert.deepEqual(r.data, { done: 3 });
+  assert.ok(!r.raw.includes(SECRET));
+  const log = h.stored();
+  assert.deepEqual(log.find((x) => x.op === 'create_folder'), { op: 'create_folder', folder: { name: 'Work' } });
+  const edited = log.filter((x) => x.op === 'edit').at(-1).item;
+  assert.equal(edited.folderId, 'f-new');
+  assert.equal(edited.name, 'renamed');
+  assert.equal(edited.login.password, SECRET, 'the password survives the round trip');
+  assert.equal(edited.reprompt, undefined);
+});
+
+test('organize reports problems by action and changes nothing', async () => {
+  const before = h.stored().length;
+  const r = await h.call('organize', { actions: [{ op: 'set_notes', id: '0b6f7a1e-2222-4c1d-9e6a-000000000002', notes: 'x' }] });
+  assert.equal(r.status, 'no_match');
+  assert.match(r.data.problems[0], /private/);
+  assert.equal(h.stored().length, before);
+});
+
+test('list_trash shows trashed items without secrets, and restore brings one back', async () => {
+  const r = await h.call('list_trash', {});
+  assert.equal(r.status, 'ok');
+  assert.deepEqual(r.data.map((v) => [v.name, v.deleted]), [['old login', '2026-12-01T00:00:00.000Z']]);
+  assert.ok(!r.raw.includes(SECRET));
+  assert.equal((await h.call('organize', { actions: [{ op: 'restore', id: r.data[0].id }] })).status, 'ok');
+  assert.deepEqual(h.stored().at(-1), { op: 'restore', id: r.data[0].id });
+});

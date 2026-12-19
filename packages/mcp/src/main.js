@@ -34,7 +34,7 @@ const INSTRUCTIONS = `Use blindfill whenever a site in the person's Chrome needs
 3. Read the page to see whether it worked. On username_only, call sign_in again on the password page.
 4. If the site asks for a one-time code, call fill_code once. A passkey, security key or failed fill_code is for the person: ask them to finish that step.
 5. To store or fix a login, call save_login with the origin. The person types it into a Mac dialog; never ask for it in chat. To remove one, call delete_login: it goes to Bitwarden's trash.
-6. To look things up, use search_vault and list_folders: they never return passwords or codes. Items marked private show only name, folder and websites; leave them alone unless the person asks.
+6. To look things up, use search_vault, list_folders, list_trash and vault_health: they never return passwords or codes. Items marked private show only name, folder and websites; leave them alone unless the person asks. To tidy the vault, send every change in one organize call so the person approves it once.
 7. On denied, stop and do not retry. On no_match, tell the person the login is missing from Bitwarden or has no website saved. On error, ask them to sign in themselves.`;
 
 function socketPath(env = process.env) {
@@ -85,7 +85,11 @@ const originArg = z.object({
 
 // Vault reads: the broker builds data from its public view of each item (no passwords, codes or private details).
 function replyData(res) {
-  if (res.status !== 'ok') return reply(res);
+  if (res.status !== 'ok' && res.data === undefined) return reply(res);
+  if (res.status !== 'ok') {
+    const r = reply(res);
+    return { ...r, content: [...r.content, { type: 'text', text: JSON.stringify(res.data) }], structuredContent: { ...r.structuredContent, data: res.data } };
+  }
   return { content: [{ type: 'text', text: JSON.stringify(res.data) }], structuredContent: { status: 'ok', data: res.data } };
 }
 
@@ -155,6 +159,30 @@ export function createServer() {
       outputSchema: dataOut,
     },
     async () => replyData(await ask('health', undefined, {})),
+  );
+  const action = z.object({
+    op: z.enum(['create_folder', 'rename_folder', 'delete_folder', 'move', 'rename', 'add_website', 'set_username', 'set_notes', 'trash', 'restore']),
+    id: z.string().optional().describe('Item id from search_vault or list_trash'),
+    name: z.string().optional().describe('New item or folder name'),
+    folder: z.string().optional().describe("Folder name; '' for No Folder in move"),
+    uri: z.string().optional(),
+    username: z.string().optional(),
+    notes: z.string().optional(),
+  });
+  server.registerTool(
+    'organize',
+    {
+      description:
+        "Change the person's Bitwarden vault in one batch: create_folder {name}, rename_folder {folder, name}, delete_folder {folder} (its logins move to No Folder), move {id, folder}, rename {id, name}, add_website {id, uri}, set_username {id, username}, set_notes {id, notes}, trash {id} (restorable 30 days), restore {id}. Every action is checked first; if any fails, nothing changes and the problems come back. Then the person approves the whole batch with one Touch ID. Never changes passwords, codes or passkeys; private items keep their username and notes.",
+      inputSchema: z.object({ actions: z.array(action).min(1).max(50) }),
+      outputSchema: dataOut,
+    },
+    async ({ actions }) => replyData(await ask('organize', undefined, { actions })),
+  );
+  server.registerTool(
+    'list_trash',
+    { description: "List items in Bitwarden's trash (public view plus the deletion date). Restore one with organize.", inputSchema: z.object({}), outputSchema: dataOut },
+    async () => replyData(await ask('trash', undefined, {})),
   );
   server.registerTool(
     'list_folders',

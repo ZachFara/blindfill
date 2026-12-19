@@ -9,7 +9,7 @@ function item(id, username, uri, totp = null) {
   return { id, name: `item ${id}`, type: 1, login: { username, password: SECRET, totp, uris: [{ uri, match: null }] } };
 }
 
-function setup({ items = [item('1', 'zach@example.com', 'https://github.com', 'otpauth://x')], approve = true, pick = 0, fillStatus = 'submitted', staleSessions = 0, creds = { username: 'zach@example.com', password: 'n3w-SECRET' }, autoApprove = () => false } = {}) {
+function setup({ items = [item('1', 'zach@example.com', 'https://github.com', 'otpauth://x')], approve = true, pick = 0, fillStatus = 'submitted', staleSessions = 0, trashItems = [], creds = { username: 'zach@example.com', password: 'n3w-SECRET' }, autoApprove = () => false } = {}) {
   const calls = { approve: [], choose: [], fills: [], unlock: 0, list: 0, saved: [], asked: 0 };
   let unlocked = false;
   const vault = {
@@ -28,6 +28,11 @@ function setup({ items = [item('1', 'zach@example.com', 'https://github.com', 'o
     },
     listAll: async ({ folderId } = {}) => structuredClone(items).filter((it) => !folderId || it.folderId === folderId),
     folders: async () => [{ id: 'f1', name: 'Banking' }],
+    listTrash: async () => structuredClone(trashItems),
+    createFolder: async (name) => (calls.saved.push({ op: 'create_folder', name }), { id: 'f-new', name }),
+    editFolder: async (id, name) => calls.saved.push({ op: 'rename_folder', id, name }),
+    deleteFolder: async (id) => calls.saved.push({ op: 'delete_folder', id }),
+    restore: async (id) => calls.saved.push({ op: 'restore', id }),
     totp: async () => CODE,
     create: async (item) => calls.saved.push({ op: 'create', item }),
     edit: async (id, item) => calls.saved.push({ op: 'edit', id, item }),
@@ -385,4 +390,74 @@ test('a wake noticed during a request still locks once the request ends', async 
   t += 30_000;
   broker.tick();
   assert.equal(locked, 1);
+});
+
+const A = '0b6f7a1e-1111-4c1d-9e6a-000000000001';
+const B = '0b6f7a1e-2222-4c1d-9e6a-000000000002';
+const named = (id, name, extra = {}) => ({ ...item(id, `${name}@example.com`, `https://${name}.example`), name, ...extra });
+const organize = (broker, actions) => broker.handle({ op: 'organize', args: { actions } });
+
+test('organize asks Touch ID once with a summary, then applies every action in order', async () => {
+  const { broker, calls } = setup({ items: [named(A, 'github'), named(B, 'bank')] });
+  const res = await organize(broker, [
+    { op: 'create_folder', name: 'Work' },
+    { op: 'move', id: A, folder: 'Work' },
+    { op: 'rename', id: A, name: 'GitHub (work)' },
+    { op: 'add_website', id: A, uri: 'https://gist.github.com' },
+    { op: 'set_username', id: B, username: 'me@bank.example' },
+    { op: 'set_notes', id: B, notes: 'branch: downtown' },
+    { op: 'trash', id: B },
+  ]);
+  assert.deepEqual(res, { status: 'ok', data: { done: 7 } });
+  assert.equal(calls.approve.length, 1);
+  for (const words of ['create folder Work', 'move github to Work', 'rename github', 'trash bank']) assert.ok(calls.approve[0].includes(words), words);
+  assert.deepEqual(calls.saved.map((x) => x.op), ['create_folder', 'edit', 'edit', 'edit', 'edit', 'edit', 'trash']);
+  const lastA = calls.saved.filter((x) => x.id === A).at(-1).item;
+  assert.equal(lastA.folderId, 'f-new');
+  assert.equal(lastA.name, 'GitHub (work)');
+  assert.deepEqual(lastA.login.uris.map((u) => u.uri), ['https://github.example', 'https://gist.github.com']);
+  assert.equal(lastA.login.password, SECRET, 'the password is written back unchanged');
+  const lastB = calls.saved.filter((x) => x.id === B && x.op === 'edit').at(-1).item;
+  assert.equal(lastB.login.username, 'me@bank.example');
+  assert.equal(lastB.notes, 'branch: downtown');
+});
+
+test('organize plans first: an unknown login or folder changes nothing and asks nothing', async () => {
+  const { broker, calls } = setup({ items: [named(A, 'github')] });
+  const res = await organize(broker, [{ op: 'rename', id: A, name: 'x' }, { op: 'move', id: A, folder: 'Nope' }, { op: 'trash', id: B }]);
+  assert.equal(res.status, 'no_match');
+  assert.equal(res.data.problems.length, 2);
+  assert.deepEqual(calls.saved, []);
+  assert.deepEqual(calls.approve, []);
+});
+
+test('organize never changes the username or notes of a private login, and never touches re-prompt', async () => {
+  const { broker, calls } = setup({ items: [named(A, 'bank', { reprompt: 1 })] });
+  const res = await organize(broker, [{ op: 'set_notes', id: A, notes: 'x' }]);
+  assert.equal(res.status, 'no_match');
+  assert.match(res.data.problems[0], /private/);
+  await organize(broker, [{ op: 'rename', id: A, name: 'Bank' }]);
+  assert.equal(calls.saved.at(-1).item.reprompt, 1);
+});
+
+test('organize: refused at the prompt, nothing changes', async () => {
+  const { broker, calls } = setup({ items: [named(A, 'github')], approve: false });
+  assert.equal((await organize(broker, [{ op: 'trash', id: A }])).status, 'denied');
+  assert.deepEqual(calls.saved, []);
+});
+
+test('organize restores from the trash, renames and deletes folders by name', async () => {
+  const { broker, calls } = setup({ items: [], trashItems: [named(A, 'old', { deletedDate: '2026-12-01' })] });
+  const res = await organize(broker, [{ op: 'restore', id: A }, { op: 'rename_folder', folder: 'banking', name: 'Money' }, { op: 'delete_folder', folder: 'Money' }]);
+  assert.equal(res.status, 'ok');
+  assert.deepEqual(calls.saved, [{ op: 'restore', id: A }, { op: 'rename_folder', id: 'f1', name: 'Money' }, { op: 'delete_folder', id: 'f1' }]);
+});
+
+test('list_trash answers public views with the deletion date', async () => {
+  const { broker } = setup({ trashItems: [named(A, 'old', { deletedDate: '2026-12-01' })] });
+  const res = await broker.handle({ op: 'trash', args: {} });
+  assert.equal(res.status, 'ok');
+  assert.equal(res.data[0].name, 'old');
+  assert.equal(res.data[0].deleted, '2026-12-01');
+  assert.ok(!JSON.stringify(res).includes(SECRET));
 });
