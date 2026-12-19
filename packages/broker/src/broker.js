@@ -313,7 +313,8 @@ export class Broker {
     env[env_var] = secret;
     const r = await this.exec({ command, cwd, env });
     this.log(`run exit ${r.code}`);
-    return { status: 'ok', data: { exit_code: r.code, stdout: scrub(r.stdout, secret), stderr: scrub(r.stderr, secret), timed_out: r.timedOut } };
+    const keep = (text) => scrub(text, secret).slice(-64 * 1024); // scrub first: a cut could split the secret
+    return { status: 'ok', data: { exit_code: r.code, stdout: keep(r.stdout), stderr: keep(r.stderr), timed_out: r.timedOut } };
   }
 
   async #search({ query, folder }) {
