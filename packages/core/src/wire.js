@@ -8,6 +8,7 @@ export const STATUSES = [
   'submitted_hold',
   'username_only',
   'saved',
+  'deleted',
   'denied',
   'no_match',
   'no_code',
@@ -52,7 +53,7 @@ export class NativeDecoder {
 /** Validate a request arriving on the broker socket. Returns a fresh object with known fields only. */
 export function validateRequest(req) {
   if (!req || typeof req !== 'object') throw new Error('request must be an object');
-  if (!['login', 'code', 'save'].includes(req.op)) throw new Error('unknown op');
+  if (!['login', 'code', 'save', 'delete'].includes(req.op)) throw new Error('unknown op');
   if (typeof req.origin !== 'string' || !req.origin) throw new Error('origin is required');
   return { op: req.op, origin: req.origin };
 }

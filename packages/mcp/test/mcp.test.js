@@ -24,5 +24,5 @@ function initialize() {
 test('the server tells agents how to sign in: one tab, sign_in, check the page, hand 2FA and denials to the person', async () => {
   const { instructions } = await initialize();
   assert.equal(typeof instructions, 'string');
-  for (const word of ['sign_in', 'fill_code', 'save_login', 'one tab', 'denied', 'passkey', 'never ask']) assert.match(instructions, new RegExp(word, 'i'), word);
+  for (const word of ['sign_in', 'fill_code', 'save_login', 'delete_login', 'one tab', 'denied', 'passkey', 'never ask']) assert.match(instructions, new RegExp(word, 'i'), word);
 });

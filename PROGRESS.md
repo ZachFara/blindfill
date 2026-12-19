@@ -67,6 +67,11 @@ ID prompt, the first test of a non-listed site. A security review then caught th
 login for google.com covered accounts.google.com); updates now need the exact scheme and host (PR #6). The generator
 flow (option B) is Cairn MIT-875, Someday.
 
+### delete_login (feat/delete-login, 2026-12-19)
+Owner asked for agents to be able to delete a login. Moves the login saved for exactly that scheme and host to
+Bitwarden's trash (`bw delete item`, never `--permanent`), after Touch ID naming the site and username; several matches
+prompt a choice. 3 unit tests and 1 e2e test; mutation check: adding `--permanent` fails 2 tests.
+
 ## Next
 1. Replace fake-bw output shapes with a redacted capture of real `bw list items` output.
 2. Decide a licence before inviting others (MIT is the usual choice for this kind of tool).

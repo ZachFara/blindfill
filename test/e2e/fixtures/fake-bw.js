@@ -36,6 +36,9 @@ if (args[0] === 'unlock') {
   if (args[0] === 'edit') item.id = args[2];
   fs.appendFileSync(process.env.FAKE_BW_STORE, `${JSON.stringify({ op: args[0], item })}\n`);
   process.stdout.write(JSON.stringify({ ...item, id: item.id ?? 'new-item-id' }));
+} else if (args[0] === 'delete' && args[1] === 'item') {
+  if (process.env.BW_SESSION !== SESSION) process.exit(1);
+  fs.appendFileSync(process.env.FAKE_BW_STORE, `${JSON.stringify({ op: 'delete', id: args[2], permanent: args.includes('--permanent') })}\n`);
 } else {
   process.exit(2);
 }

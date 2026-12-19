@@ -12,6 +12,7 @@ const HELP = {
   submitted: 'Filled and submitted. Check the page to see whether the sign-in worked.',
   submitted_hold: 'Filled and submitted (hold mode). Check the page.',
   saved: 'Saved to Bitwarden. Call sign_in to use it.',
+  deleted: "Moved to Bitwarden's trash. The person can restore it there for 30 days.",
   username_only: 'Only a username field was on the page; it was filled and submitted. Call sign_in again on the password page.',
   denied: 'The person declined, or cancelled the prompt. Do not retry unless they ask.',
   no_match: 'No saved Bitwarden login matches this origin.',
@@ -32,7 +33,7 @@ const INSTRUCTIONS = `Use blindfill whenever a site in the person's Chrome needs
 2. Call sign_in with the origin, e.g. https://github.com. Do not read the page or take screenshots until it returns.
 3. Read the page to see whether it worked. On username_only, call sign_in again on the password page.
 4. If the site asks for a one-time code, call fill_code once. A passkey, security key or failed fill_code is for the person: ask them to finish that step.
-5. To store or fix a login, call save_login with the origin. The person types it into a Mac dialog; never ask for it in chat.
+5. To store or fix a login, call save_login with the origin. The person types it into a Mac dialog; never ask for it in chat. To remove one, call delete_login: it goes to Bitwarden's trash.
 6. On denied, stop and do not retry. On no_match, tell the person the login is missing from Bitwarden or has no website saved. On error, ask them to sign in themselves.`;
 
 function socketPath(env = process.env) {
@@ -72,7 +73,7 @@ function reply(status) {
   return {
     content: [{ type: 'text', text: `${known}: ${HELP[known]}` }],
     structuredContent: { status: known },
-    isError: !['submitted', 'submitted_hold', 'username_only', 'saved'].includes(known),
+    isError: !['submitted', 'submitted_hold', 'username_only', 'saved', 'deleted'].includes(known),
   };
 }
 
@@ -111,6 +112,16 @@ export function createServer() {
       outputSchema: z.object({ status: z.string() }),
     },
     async ({ origin }) => reply(await ask('save', origin)),
+  );
+  server.registerTool(
+    'delete_login',
+    {
+      description:
+        "Move the person's saved Bitwarden login for exactly this origin to Bitwarden's trash (restorable for 30 days). They approve with Touch ID; if several logins match they pick one.",
+      inputSchema: originArg,
+      outputSchema: z.object({ status: z.string() }),
+    },
+    async ({ origin }) => reply(await ask('delete', origin)),
   );
   return server;
 }

@@ -29,6 +29,7 @@ function setup({ items = [item('1', 'zach@example.com', 'https://github.com', 'o
     totp: async () => CODE,
     create: async (item) => calls.saved.push({ op: 'create', item }),
     edit: async (id, item) => calls.saved.push({ op: 'edit', id, item }),
+    trash: async (id) => calls.saved.push({ op: 'trash', id }),
   };
   const ui = {
     approve: async (text) => {
@@ -213,4 +214,20 @@ test('save never updates a login saved for another host: a subdomain gets its ow
   assert.deepEqual(await broker.handle({ op: 'save', origin: 'https://accounts.google.com' }), { status: 'saved' });
   assert.equal(calls.saved[0].op, 'create');
   assert.deepEqual(calls.saved[0].item.login.uris, [{ uri: 'https://accounts.google.com', match: null }]);
+});
+
+test('delete moves the exact-host login to the trash after approval naming it, even on an auto-approved site', async () => {
+  const { broker, calls } = setup({ autoApprove: () => true });
+  assert.deepEqual(await broker.handle({ op: 'delete', origin: 'https://github.com' }), { status: 'deleted' });
+  assert.deepEqual(calls.saved, [{ op: 'trash', id: '1' }]);
+  assert.equal(calls.approve.length, 1);
+  assert.match(calls.approve[0], /trash.*github\.com.*zach@example\.com/);
+});
+
+test('delete refused: nothing moves; a subdomain never deletes the parent site login', async () => {
+  const refused = setup({ approve: false });
+  assert.deepEqual(await refused.broker.handle({ op: 'delete', origin: 'https://github.com' }), { status: 'denied' });
+  const sub = setup({ items: [item('1', 'zach@example.com', 'google.com')] });
+  assert.deepEqual(await sub.broker.handle({ op: 'delete', origin: 'https://accounts.google.com' }), { status: 'no_match' });
+  assert.equal(refused.calls.saved.length + sub.calls.saved.length, 0);
 });
