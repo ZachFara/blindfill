@@ -78,8 +78,11 @@ export class Broker {
     if (req.op === 'save') return this.#save(origin);
     if (req.op === 'delete') return this.#delete(origin);
 
-    // Through the always-on service, Chrome may not be connected at all.
-    if (this.extension.connected === false) return 'no_extension';
+    // Through the always-on service, bind this request to the Chrome connection current now: trust and the secret go to
+    // that connection only, even if another program connects while a prompt is open.
+    const ext = typeof this.extension.current === 'function' ? this.extension.current() : this.extension;
+    if (!ext) return 'no_extension';
+    const untrusted = ext.trusted === false;
     const listed = await this.#list(origin);
     if (listed === null) return 'locked';
     const items = selectItems(listed, origin);
@@ -95,7 +98,8 @@ export class Broker {
       if (this.autoApprove(origin) === true) {
         this.log(`auto-approved ${host}`);
       } else {
-        const ok = await this.ui.approve(`allow an agent to sign in to ${host} as ${who}`);
+        const via = untrusted ? ', through the Chrome that just connected' : '';
+        const ok = await this.ui.approve(`allow an agent to sign in to ${host} as ${who}${via}`);
         if (ok !== true) return 'denied';
         approvedNow = true;
       }
@@ -103,10 +107,10 @@ export class Broker {
     }
 
     // A Chrome connection to the always-on service is trusted only after the person approves it once (a site approval
-    // in this same request counts). Any other program of yours could connect to that socket.
-    if (this.extension.trusted === false) {
+    // in this same request names it too). Any other program of yours could connect to that socket.
+    if (untrusted) {
       if (!approvedNow && (await this.ui.approve(`allow the Chrome that just connected to fill logins for agents (${host}) until it quits`)) !== true) return 'denied';
-      this.extension.trust();
+      ext.trusted = true;
     }
 
     let msg;
@@ -116,7 +120,7 @@ export class Broker {
       if (!item.login.totp) return 'no_code';
       msg = { kind: 'code', origin, code: await this.vault.totp(item.id) };
     }
-    const reply = await this.extension.fill(msg);
+    const reply = await ext.fill(msg);
     msg = null;
     return typeof reply?.status === 'string' ? reply.status : 'error';
   }

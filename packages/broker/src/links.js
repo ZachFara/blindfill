@@ -27,6 +27,7 @@ export class ExtensionLink {
   }
 
   fill(msg) {
+    if (this.output.destroyed) return Promise.resolve({ status: 'no_extension' }); // its connection was replaced
     const id = this.next++;
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
@@ -40,37 +41,27 @@ export class ExtensionLink {
 }
 
 /**
- * The extension as seen by the always-on service: whichever Chrome-started relay connected last. Each new connection
- * starts untrusted; the broker asks the person before its first fill.
+ * The extension as seen by the always-on service: whichever Chrome-started relay connected last. Each connection's
+ * link starts untrusted; the broker asks the person before its first fill and trusts that link object only.
  */
 export class RelayLink {
   link = null;
-  trusted = false;
 
-  get connected() {
-    return this.link !== null;
+  current() {
+    return this.link;
   }
 
   attach(conn) {
     this.conn?.destroy();
     this.conn = conn;
-    this.trusted = false;
     const drop = () => {
       if (this.conn !== conn) return;
       this.conn = this.link = null;
-      this.trusted = false;
     };
     conn.on('close', drop);
     conn.on('error', () => {});
     this.link = new ExtensionLink({ input: conn, output: conn, onClose: drop });
-  }
-
-  trust() {
-    this.trusted = true;
-  }
-
-  fill(msg) {
-    return this.link ? this.link.fill(msg) : Promise.resolve({ status: 'no_extension' });
+    this.link.trusted = false;
   }
 }
 
