@@ -43,9 +43,11 @@ const broker = new Broker({
   extension,
   log,
   allowLocalhost: env.BLINDFILL_ALLOW_LOCALHOST === '1',
+  idleMs: (Number(readConfig().unlockMinutes) || 480) * 60_000, // lock after this long without a request
   autoApprove: (origin) => autoApproveList(readConfig())(origin), // read each time so edits apply without a restart
   holdMs: (origin) => Math.min(Number(readConfig().holdMs?.[origin] ?? 0) || 0, 10_000),
 });
+setInterval(() => broker.tick(), 30_000).unref();
 
 server = listenSocket(socketPath, (req) => broker.handle(req));
 log(`broker up, socket ${socketPath}`);

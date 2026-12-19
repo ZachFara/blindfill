@@ -5,12 +5,27 @@
 import { isPrivate, parseOrigin, publicView, selectItems, uriMatches, validateRequest, vaultHealth, STATUSES } from '@blindfill/core';
 
 const GRANT_MS = 2 * 60 * 1000;
+const SLEEP_GAP_MS = 5 * 60 * 1000; // ticks run every 30 s; a longer gap means the Mac slept
 
 export class Broker {
-  constructor({ vault, ui, extension, now = Date.now, allowLocalhost = false, holdMs = () => 0, autoApprove = () => false, log = () => {} }) {
-    Object.assign(this, { vault, ui, extension, now, allowLocalhost, holdMs, autoApprove, log });
+  constructor({ vault, ui, extension, now = Date.now, idleMs = Infinity, allowLocalhost = false, holdMs = () => 0, autoApprove = () => false, log = () => {} }) {
+    Object.assign(this, { vault, ui, extension, now, idleMs, allowLocalhost, holdMs, autoApprove, log });
     this.grants = new Map(); // origin -> { itemId, expires }
     this.running = false;
+    this.lastUsed = this.lastTick = now();
+  }
+
+  /** Called on a timer: locks the vault after idleMs without a request, or when the Mac has slept. */
+  tick() {
+    const t = this.now();
+    const slept = t - this.lastTick > SLEEP_GAP_MS;
+    this.lastTick = t;
+    if (this.running || !this.vault.isUnlocked()) return;
+    if (slept || t - this.lastUsed > this.idleMs) {
+      this.vault.lock();
+      this.grants.clear();
+      this.log(slept ? 'locked after sleep' : 'locked after idle');
+    }
   }
 
   async handle(raw) {
@@ -28,6 +43,7 @@ export class Broker {
       return { status: 'error' };
     } finally {
       this.running = false;
+      this.lastUsed = this.now();
     }
   }
 
