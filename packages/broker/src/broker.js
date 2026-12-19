@@ -117,9 +117,13 @@ export class Broker {
       folderId = folders.find((f) => String(f.name).toLowerCase() === folder.toLowerCase())?.id;
       if (!folderId) return 'no_match';
     }
-    const items = await this.#session(() => this.vault.listAll({ search: query, folderId }));
+    const items = await this.#session(() => this.vault.listAll({ folderId }));
     if (items === null) return 'locked';
-    return { status: 'ok', data: (Array.isArray(items) ? items : []).map((it) => publicView(it, names)) };
+    const views = (Array.isArray(items) ? items : []).map((it) => publicView(it, names));
+    // Match the query against the public view only: bw's own search also looks at fields the agent may not see.
+    const q = query?.toLowerCase();
+    const seen = (v) => JSON.stringify([v.name, v.websites, v.username ?? '', v.notes ?? '']).toLowerCase();
+    return { status: 'ok', data: q ? views.filter((v) => seen(v).includes(q)) : views };
   }
 
   // The person types the login into a dialog; it goes from there to bw's stdin and nowhere else.
