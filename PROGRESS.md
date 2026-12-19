@@ -72,7 +72,18 @@ Owner asked for agents to be able to delete a login. Moves the login saved for e
 Bitwarden's trash (`bw delete item`, never `--permanent`), after Touch ID naming the site and username; several matches
 prompt a choice. 3 unit tests and 1 e2e test; mutation check: adding `--permanent` fails 2 tests.
 
+### Vault reads and the always-on service (2026-12-19)
+- `search_vault`, `list_folders`, `vault_health` (PRs 9, 10). Data only through `publicView`; private items
+  (re-prompt ticked) show name, folder and websites only, and stay out of health and out of search matching (PRs 11, 12).
+- Idle and sleep lock: `unlockMinutes` (default 480) or a wake (PR 13).
+- Always-on service as a launchd agent; Chrome's host relays to its `ext.sock`; each new connection needs Touch ID once,
+  bound to that connection (PRs 14, 15). Installed on the Mac (service up, relay connected).
+- NOT verified live: master password dialog and Touch ID from the launchd agent, and a real sign-in through the relay.
+- Extension backoff never resets, so Chrome can take up to a minute to reconnect after a service restart (MIT-891).
+
 ## Next
+0. Remaining vault tools: folders create/rename/delete, organize batch, trash restore, save_secret, run_with_secret
+   (Cairn MIT-881 to 886).
 1. Replace fake-bw output shapes with a redacted capture of real `bw list items` output.
 2. Decide a licence before inviting others (MIT is the usual choice for this kind of tool).
 3. Narrow the pre-fill gap: ask agent vendors for a "no page scripts during fill" hook; meanwhile consider
