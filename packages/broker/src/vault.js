@@ -21,8 +21,9 @@ const ITEM_ID = /^[0-9a-f-]{8,64}$/i;
 const encode = (item) => Buffer.from(JSON.stringify(item), 'utf8').toString('base64');
 
 export class BwVault {
-  constructor({ bin = 'bw', askMaster }) {
+  constructor({ bin = 'bw', askMaster, log = () => {} }) {
     this.bin = bin;
+    this.log = log; // reasons only, never the password
     this.askMaster = askMaster; // async () => string | null
     this.session = null;
   }
@@ -33,12 +34,16 @@ export class BwVault {
 
   async unlock() {
     const master = await this.askMaster();
-    if (!master) return false;
+    if (!master) {
+      this.log('unlock cancelled');
+      return false;
+    }
     try {
       const key = (await run(this.bin, ['unlock', '--passwordenv', 'BLINDFILL_MASTER', '--raw'], { BLINDFILL_MASTER: master })).trim();
       if (!key) return false;
       this.session = key;
-    } catch {
+    } catch (err) {
+      this.log(`unlock refused by bw: ${err.code}`); // wrong password, or bw logged out (run bw login)
       return false;
     }
     return true;
