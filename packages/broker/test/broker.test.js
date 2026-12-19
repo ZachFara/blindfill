@@ -250,3 +250,13 @@ test('a sign-in status never carries data', async () => {
   const { broker } = setup();
   assert.deepEqual(Object.keys(await broker.handle({ op: 'login', origin: 'https://github.com' })), ['status']);
 });
+
+test('health reports problems by id and name only', async () => {
+  const twin = item('2', 'zach@example.com', 'https://github.com');
+  const { broker } = setup({ items: [item('1', 'zach@example.com', 'https://github.com'), twin] });
+  const r = await broker.handle({ op: 'health', args: {} });
+  assert.equal(r.status, 'ok');
+  assert.deepEqual(r.data.reused, [[{ id: '1', name: 'item 1' }, { id: '2', name: 'item 2' }]]);
+  assert.deepEqual(r.data.duplicates, [[{ id: '1', name: 'item 1' }, { id: '2', name: 'item 2' }]]);
+  assert.ok(!JSON.stringify(r).includes(SECRET));
+});

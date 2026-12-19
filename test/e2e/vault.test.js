@@ -37,3 +37,10 @@ test('list_folders returns folder names and ids', async () => {
   assert.equal(r.status, 'ok');
   assert.deepEqual(r.data, [{ id: 'f-bank', name: 'Banking' }]);
 });
+
+test('vault_health answers by name and never with a password', async () => {
+  const r = await h.call('vault_health', {});
+  assert.equal(r.status, 'ok');
+  assert.deepEqual(Object.keys(r.data).sort(), ['duplicates', 'missing_username', 'missing_website', 'old', 'reused', 'weak']);
+  assert.ok(!r.raw.includes(SECRET));
+});

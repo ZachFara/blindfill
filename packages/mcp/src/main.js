@@ -147,6 +147,16 @@ export function createServer() {
     async ({ query, folder }) => replyData(await ask('search', undefined, { query, folder })),
   );
   server.registerTool(
+    'vault_health',
+    {
+      description:
+        "Check the person's Bitwarden vault: weak, reused and year-old passwords, logins missing a website or username, and duplicates (same site and username). Answers with item ids and names only, never passwords.",
+      inputSchema: z.object({}),
+      outputSchema: dataOut,
+    },
+    async () => replyData(await ask('health', undefined, {})),
+  );
+  server.registerTool(
     'list_folders',
     { description: "List the folders in the person's Bitwarden vault (id and name).", inputSchema: z.object({}), outputSchema: dataOut },
     async () => replyData(await ask('folders', undefined, {})),
