@@ -560,3 +560,15 @@ test('run scrubs the whole output before keeping the last 64 KB, so a cut never 
   const res = await broker.handle({ op: 'run', args: runArgs });
   assert.equal(res.data.stdout, ('[secret]' + tail).slice(-64 * 1024));
 });
+
+test('organize prompt values are escaped and never cut silently: long values the agent sends are refused', async () => {
+  const { broker, calls } = setup({ items: [named(A, 'x'.repeat(100))] });
+  await organize(broker, [{ op: 'rename', id: A, name: 'a"; trash "everything' }]);
+  assert.ok(calls.approve[0].includes('to "a\\"; trash \\"everything"'), calls.approve[0]);
+  assert.ok(calls.approve[0].includes(`"${'x'.repeat(79)}…"`), 'a long existing name shows a visible ellipsis');
+  const long = await organize(broker, [{ op: 'rename', id: A, name: 'y'.repeat(81) }]);
+  assert.equal(long.status, 'no_match');
+  const host = await organize(broker, [{ op: 'add_website', id: A, uri: `https://${'a'.repeat(70)}.github.com.evil.example` }]);
+  assert.equal(host.status, 'no_match');
+  assert.equal(calls.approve.length, 1);
+});

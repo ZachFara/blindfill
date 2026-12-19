@@ -7,8 +7,12 @@ import { isPrivate, parseOrigin, publicView, scrub, UNSAFE, selectItems, uriMatc
 
 const GRANT_MS = 2 * 60 * 1000;
 const MAX_CHANGES = 10; // every change must fit in one readable prompt
-// A value as shown in a prompt: quoted, one line, short.
-const show = (v) => `"${String(v ?? '').replace(new RegExp(UNSAFE.source, 'gu'), ' ').slice(0, 80)}"`;
+const SHOWN = 80; // longest value a prompt shows whole; longer values from the agent are refused, not cut
+// A value as shown in a prompt: one line, quoted with quotes inside escaped, and an existing long name visibly shortened.
+const show = (v) => {
+  const s = String(v ?? '').replace(new RegExp(UNSAFE.source, 'gu'), ' ');
+  return JSON.stringify(s.length > SHOWN ? `${s.slice(0, SHOWN - 1)}…` : s);
+};
 const SLEEP_GAP_MS = 5 * 60 * 1000; // ticks run every 30 s; a longer gap means the Mac slept
 
 export class Broker {
@@ -187,6 +191,10 @@ export class Broker {
         fail('not a login');
         continue;
       }
+      if ([a.name, a.folder, a.username].some((v) => v !== undefined && v.length > SHOWN)) {
+        fail(`a value is longer than the prompt can show (${SHOWN} characters)`);
+        continue;
+      }
       const name = it ? publicView(it).name : '';
       const dir = (n) => dirs.get(n.toLowerCase());
       if (a.op === 'create_folder') {
@@ -227,6 +235,7 @@ export class Broker {
           host = new URL(a.uri.includes('://') ? a.uri : `https://${a.uri}`).host;
         } catch {}
         if (!host) fail('the website must be a URL');
+        else if (host.length > SHOWN) fail(`the website's host is longer than the prompt can show (${SHOWN} characters)`);
         else {
           lines.push(`add website ${show(host)} to ${show(name)}`);
           save(it, (x) => (x.login.uris = [...(x.login.uris ?? []), { uri: a.uri, match: null }]));

@@ -55,10 +55,10 @@ const ORIGIN_OPS = ['login', 'code', 'save', 'delete'];
 const str = (max, min = 0) => (v) => typeof v === 'string' && v.length >= min && v.length <= max;
 const ID = (v) => typeof v === 'string' && /^[0-9a-f-]{8,64}$/i.test(v);
 // Line breaks, control and text-direction characters could make an approval prompt read as something else.
-export const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
+export const UNSAFE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u; // control, invisible formatting, line and paragraph separators
 const line = (max, min = 0) => (v) => str(max, min)(v) && !UNSAFE.test(v);
 const NAME = line(200, 1);
-const NOTES = (v) => str(10_000)(v) && !/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(v);
+const NOTES = (v) => str(10_000)(v) && !UNSAFE.test(v.replace(/[\n\t]/g, ' '));
 
 /** Vault changes an agent may ask for. None reads or sets a password, code, passkey or the re-prompt flag. */
 const ACTIONS = {
@@ -92,7 +92,7 @@ function validActions(actions) {
 
 const ENV = (v) => typeof v === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,99}$/.test(v);
 // One line, so the approval prompt shows exactly what runs.
-const COMMAND = (v) => str(1000, 1)(v) && !/[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(v);
+const COMMAND = (v) => str(1000, 1)(v) && !UNSAFE.test(v.replace(/\t/g, ' '));
 const ABSOLUTE = (v) => str(1000, 1)(v) && v.startsWith('/');
 
 // op -> { arg: check }. Args may be left out unless listed in REQUIRED; `actions` is required for organize.
