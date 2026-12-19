@@ -272,3 +272,10 @@ test('search matches only what the agent may see: a private username or card num
   assert.deepEqual(await ids('ZACH@'), ['1']);
   assert.deepEqual(await ids('bank.example'), ['2']);
 });
+
+test('health leaves private items out entirely', async () => {
+  const priv = { ...item('2', 'zach@example.com', 'https://github.com'), reprompt: 1 };
+  const { broker } = setup({ items: [item('1', 'zach@example.com', 'https://github.com'), priv] });
+  const r = await broker.handle({ op: 'health', args: {} });
+  assert.ok(!JSON.stringify(r.data).includes('"2"'), 'private item reported');
+});
