@@ -94,7 +94,8 @@ export class Broker {
     const listed = await this.#list(origin);
     if (listed === null) return 'locked';
     const same = (Array.isArray(listed) ? listed : []).find(
-      (it) => it?.type === 1 && (it.login?.username ?? '') === username && (it.login.uris ?? []).some((u) => uriMatches(u, origin)),
+      // Exact scheme and host only (Bitwarden match type 1): a save for a subdomain must not overwrite the parent's login.
+      (it) => it?.type === 1 && (it.login?.username ?? '') === username && (it.login.uris ?? []).some((u) => uriMatches({ uri: u?.uri, match: 1 }, origin)),
     );
     if (same) {
       const old = same.login.password;
