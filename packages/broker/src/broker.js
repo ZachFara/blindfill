@@ -2,14 +2,15 @@
 // Secrets only ever go to `extension.fill`. `handle` answers a status from the closed list, plus `data` for vault
 // reads, which is built only from publicView.
 
-import { isPrivate, parseOrigin, publicView, selectItems, uriMatches, validateRequest, vaultHealth, STATUSES } from '@blindfill/core';
+import { runCommand } from './exec.js';
+import { isPrivate, parseOrigin, publicView, scrub, selectItems, uriMatches, validateRequest, vaultHealth, STATUSES } from '@blindfill/core';
 
 const GRANT_MS = 2 * 60 * 1000;
 const SLEEP_GAP_MS = 5 * 60 * 1000; // ticks run every 30 s; a longer gap means the Mac slept
 
 export class Broker {
-  constructor({ vault, ui, extension, now = Date.now, idleMs = Infinity, allowLocalhost = false, holdMs = () => 0, autoApprove = () => false, log = () => {} }) {
-    Object.assign(this, { vault, ui, extension, now, idleMs, allowLocalhost, holdMs, autoApprove, log });
+  constructor({ vault, ui, extension, now = Date.now, exec = runCommand, idleMs = Infinity, allowLocalhost = false, holdMs = () => 0, autoApprove = () => false, log = () => {} }) {
+    Object.assign(this, { vault, ui, extension, now, exec, idleMs, allowLocalhost, holdMs, autoApprove, log });
     this.grants = new Map(); // origin -> { itemId, expires }
     this.running = false;
     this.lastUsed = this.lastTick = now();
@@ -76,6 +77,8 @@ export class Broker {
     }
 
     if (req.op === 'organize') return this.#organize(req.args.actions);
+    if (req.op === 'save_secret') return this.#saveSecret(req.args);
+    if (req.op === 'run') return this.#runWithSecret(req.args);
     if (req.op === 'trash') {
       const folders = await this.#session(() => this.vault.folders());
       const trashed = folders && (await this.#session(() => this.vault.listTrash()));
@@ -247,6 +250,60 @@ export class Broker {
     }
     this.grants.clear(); // items may have moved or gone
     return { status: 'ok', data: { done } };
+  }
+
+  // An API key or other secret, stored as a login item named env:NAME with the value as its password (the shape
+  // ~/Ark/dotfiles' Bitwarden-to-Keychain script reads). The value comes from a dialog and goes to bw on stdin.
+  async #saveSecret({ name, folder }) {
+    const folders = await this.#session(() => this.vault.folders());
+    const items = folders && (await this.#session(() => this.vault.listAll()));
+    if (!items) return 'locked';
+    let folderId = null;
+    if (folder !== undefined) {
+      folderId = folders.find((f) => String(f.name).toLowerCase() === folder.toLowerCase())?.id;
+      if (!folderId) return 'no_match';
+    }
+    if ((await this.ui.approve(`allow an agent to save the secret ${name} in Bitwarden (you paste it next)`)) !== true) return 'denied';
+    const value = await this.ui.askSecret(name);
+    if (!value) return 'denied';
+    const same = items.find((it) => it.type === 1 && it.name === `env:${name}`);
+    if (same) {
+      const old = same.login.password;
+      same.login.password = value;
+      if (old) same.passwordHistory = [{ lastUsedDate: new Date(this.now()).toISOString(), password: old }, ...(same.passwordHistory ?? [])];
+      if (folder !== undefined) same.folderId = folderId;
+      await this.vault.edit(same.id, same);
+    } else {
+      await this.vault.create({
+        type: 1,
+        name: `env:${name}`,
+        notes: null,
+        favorite: false,
+        folderId,
+        organizationId: null,
+        collectionIds: null,
+        fields: [],
+        reprompt: 0,
+        login: { username: null, password: value, totp: null, uris: [] },
+      });
+    }
+    return 'saved';
+  }
+
+  // Runs one command with the secret in one environment variable, after a Touch ID prompt that shows the whole command,
+  // every time. The output is scrubbed of the secret, best effort: the prompt is the real guard.
+  async #runWithSecret({ name, env_var, command, cwd = process.env.HOME ?? '/' }) {
+    const items = await this.#session(() => this.vault.listAll());
+    if (!items) return 'locked';
+    const key = items.find((it) => it.type === 1 && it.name === `env:${name}` && it.login?.password);
+    if (!key) return 'no_match';
+    if ((await this.ui.approve(`allow an agent to run this with your ${name} as $${env_var}, in ${cwd}: ${command}`)) !== true) return 'denied';
+    const secret = key.login.password;
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(BW_|BLINDFILL_)/.test(k)));
+    env[env_var] = secret;
+    const r = await this.exec({ command, cwd, env });
+    this.log(`run exit ${r.code}`);
+    return { status: 'ok', data: { exit_code: r.code, stdout: scrub(r.stdout, secret), stderr: scrub(r.stderr, secret), timed_out: r.timedOut } };
   }
 
   async #search({ query, folder }) {

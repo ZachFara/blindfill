@@ -76,5 +76,17 @@ export function makeUi(env = process.env) {
       const password = await ask(`Password for ${host}. It goes straight into Bitwarden; the agent never sees it.`, true);
       return password ? { username, password } : null;
     },
+
+    async askSecret(name) {
+      if (custom('BLINDFILL_SECRET_CMD')) {
+        const r = await exec(custom('BLINDFILL_SECRET_CMD'), [name]);
+        return r.ok && r.out ? r.out.replace(/\n$/, '') : null;
+      }
+      const r = await exec('/usr/bin/osascript', [
+        '-e',
+        `text returned of (display dialog ${q(`Paste the value for ${name}. It goes straight into Bitwarden; the agent never sees it.`)} with title "blindfill" default answer "" with hidden answer buttons {"Cancel", "Save"} default button "Save")`,
+      ]);
+      return r.ok ? r.out.replace(/\n$/, '') || null : null;
+    },
   };
 }

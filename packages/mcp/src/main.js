@@ -34,7 +34,7 @@ const INSTRUCTIONS = `Use blindfill whenever a site in the person's Chrome needs
 3. Read the page to see whether it worked. On username_only, call sign_in again on the password page.
 4. If the site asks for a one-time code, call fill_code once. A passkey, security key or failed fill_code is for the person: ask them to finish that step.
 5. To store or fix a login, call save_login with the origin. The person types it into a Mac dialog; never ask for it in chat. To remove one, call delete_login: it goes to Bitwarden's trash.
-6. To look things up, use search_vault, list_folders, list_trash and vault_health: they never return passwords or codes. Items marked private show only name, folder and websites; leave them alone unless the person asks. To tidy the vault, send every change in one organize call so the person approves it once.
+6. To look things up, use search_vault, list_folders, list_trash and vault_health: they never return passwords or codes. Items marked private show only name, folder and websites; leave them alone unless the person asks. To tidy the vault, send every change in one organize call so the person approves it once. For an API key, call save_secret (the person pastes it) and run_with_secret to use it; never ask for a key in chat or print it.
 7. On denied, stop and do not retry. On no_match, tell the person the login is missing from Bitwarden or has no website saved. On error, ask them to sign in themselves.`;
 
 function socketPath(env = process.env) {
@@ -178,6 +178,31 @@ export function createServer() {
       outputSchema: dataOut,
     },
     async ({ actions }) => replyData(await ask('organize', undefined, { actions })),
+  );
+  const envName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,99}$/);
+  server.registerTool(
+    'save_secret',
+    {
+      description:
+        "Store an API key or other secret in the person's Bitwarden vault without seeing it: after Touch ID, a Mac dialog asks the person to paste the value, and it is saved as the login item env:NAME (updated if it exists, old value kept in history). Never ask for the value in chat.",
+      inputSchema: z.object({ name: envName.describe('Like OPENAI_API_KEY'), folder: z.string().max(200).optional().describe('Existing folder name') }),
+    },
+    async ({ name, folder }) => reply(await ask('save_secret', undefined, { name, folder })),
+  );
+  server.registerTool(
+    'run_with_secret',
+    {
+      description:
+        "Run one shell command (one line, /bin/sh -c, 2-minute limit) with the stored secret env:NAME in an environment variable, without seeing the secret. The person approves the exact command with Touch ID every time. The output comes back with the secret and its common encodings replaced by [secret]. Never write the secret to files or send it anywhere other than where the command needs it.",
+      inputSchema: z.object({
+        name: envName.describe('The secret, stored as env:NAME'),
+        env_var: envName.optional().describe('Variable the command reads; defaults to name'),
+        command: z.string().min(1).max(1000),
+        cwd: z.string().max(1000).optional().describe('Absolute directory; defaults to home'),
+      }),
+      outputSchema: dataOut,
+    },
+    async ({ name, env_var, command, cwd }) => replyData(await ask('run', undefined, { name, env_var: env_var ?? name, command, cwd })),
   );
   server.registerTool(
     'list_trash',

@@ -29,6 +29,7 @@ const items = [
     notes: 'PRIVATE-NOTE',
     login: { username: 'PRIVATE-USER', password: `${process.env.FAKE_SECRET}-bank`, uris: [{ uri: 'https://bank.example', match: null }] },
   },
+  { id: '0b6f7a1e-5555-4c1d-9e6a-000000000005', name: 'env:TEST_KEY', type: 1, login: { username: null, password: `${process.env.FAKE_SECRET}-key`, uris: [] } },
   { id: '0b6f7a1e-3333-4c1d-9e6a-000000000003', name: 'visa', type: 3, card: { number: `${process.env.FAKE_SECRET}-4111`, code: '123' } },
 ];
 const folders = [{ id: 'f-bank', name: 'Banking' }];

@@ -86,8 +86,22 @@ function validActions(actions) {
   return out;
 }
 
-// op -> { arg: check }. Optional args may be left out; `actions` is required for organize.
-const ARG_OPS = { search: { query: str(200), folder: str(200) }, folders: {}, health: {}, trash: {}, organize: {} };
+const ENV = (v) => typeof v === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,99}$/.test(v);
+// One line, so the approval prompt shows exactly what runs.
+const COMMAND = (v) => str(1000, 1)(v) && !/[\u0000-\u0008\u000a-\u001f\u007f]/.test(v);
+const ABSOLUTE = (v) => str(1000, 1)(v) && v.startsWith('/');
+
+// op -> { arg: check }. Args may be left out unless listed in REQUIRED; `actions` is required for organize.
+const ARG_OPS = {
+  search: { query: str(200), folder: str(200) },
+  folders: {},
+  health: {},
+  trash: {},
+  organize: {},
+  save_secret: { name: ENV, folder: str(200) },
+  run: { name: ENV, env_var: ENV, command: COMMAND, cwd: ABSOLUTE },
+};
+const REQUIRED = { save_secret: ['name'], run: ['name', 'env_var', 'command'] };
 
 /** Validate a request arriving on the broker socket. Returns a fresh object with known fields only. */
 export function validateRequest(req) {
@@ -101,8 +115,11 @@ export function validateRequest(req) {
   const args = {};
   for (const [k, ok] of Object.entries(allowed)) {
     const v = req.args?.[k];
-    if (v === undefined) continue;
-    if (!ok(v)) throw new Error(`${k} must be a string of at most 200 characters`);
+    if (v === undefined) {
+      if (REQUIRED[req.op]?.includes(k)) throw new Error(`${k} is required`);
+      continue;
+    }
+    if (!ok(v)) throw new Error(`${k} is not valid`);
     args[k] = v;
   }
   if (req.op === 'organize') {

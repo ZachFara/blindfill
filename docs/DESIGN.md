@@ -67,6 +67,12 @@ agent ──MCP stdio──▶ blindfill-mcp ──unix socket──▶ broker (
   `organize(actions)` plans a batch against the vault first (any problem: nothing changes, nothing is asked), then one
   Touch ID prompt lists the changes. It edits only names, folders, websites, usernames, notes and the trash state; the
   item, password included, makes a round trip through bw's stdin. Private items keep their username and notes.
+  `save_secret(name)` stores a pasted value as login item `env:NAME` (the shape the dotfiles' Bitwarden-to-Keychain
+  script reads). `run_with_secret` runs one single-line command via `/bin/sh -c` with that value in one environment
+  variable, after a Touch ID prompt showing the whole command, every time; the broker's own environment (`BW_*`,
+  `BLINDFILL_*`) is not passed on. Output is scrubbed of the value and its base64, URL and hex forms. Limit: a command
+  can transform or send the key elsewhere; the person reading the prompt is the guard. The broker is busy while a
+  command runs (up to 2 minutes).
 - `extension/`: Manifest V3 extension. Holds no vault. Receives one fill at a time and injects a single function.
 - `helpers/approve`: a Swift script that shows the Touch ID prompt (LocalAuthentication). Falls back to a dialog.
 

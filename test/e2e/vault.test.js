@@ -2,6 +2,7 @@
 // every secret field and a private login. Nothing secret or private may reach the agent.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { startBroker } from './fixtures/broker-harness.js';
 
 const ORIGIN = 'http://127.0.0.1:4567';
@@ -16,7 +17,7 @@ after(async () => h?.stop());
 test('search_vault returns every item through the public view and nothing secret or private', async () => {
   const r = await h.call('search_vault', {});
   assert.equal(r.status, 'ok');
-  assert.deepEqual(r.data.map((v) => v.name), ['test site', 'private bank', 'visa']);
+  assert.deepEqual(r.data.map((v) => v.name), ['test site', 'private bank', 'env:TEST_KEY', 'visa']);
   const site = r.data[0];
   assert.equal(site.username, 'zach@example.com');
   assert.equal(site.folder, 'Banking');
@@ -75,4 +76,43 @@ test('list_trash shows trashed items without secrets, and restore brings one bac
   assert.ok(!r.raw.includes(SECRET));
   assert.equal((await h.call('organize', { actions: [{ op: 'restore', id: r.data[0].id }] })).status, 'ok');
   assert.deepEqual(h.stored().at(-1), { op: 'restore', id: r.data[0].id });
+});
+
+test('save_secret stores the pasted value through bw stdin; the agent and the log never see it', async () => {
+  const value = `pasted-${SECRET}`;
+  fs.writeFileSync(h.secretFile, value);
+  const r = await h.call('save_secret', { name: 'NEW_KEY', folder: 'Banking' });
+  fs.writeFileSync(h.secretFile, '');
+  assert.equal(r.status, 'saved');
+  assert.ok(!r.raw.includes(value));
+  const made = h.stored().at(-1);
+  assert.equal(made.op, 'create');
+  assert.equal(made.item.name, 'env:NEW_KEY');
+  assert.equal(made.item.login.password, value);
+  assert.equal(made.item.folderId, 'f-bank');
+  assert.ok(!fs.readFileSync(h.logFile, 'utf8').includes(value));
+  assert.ok(!fs.readFileSync(h.bwLog, 'utf8').includes(value), 'value on a bw command line');
+});
+
+test('run_with_secret gives the key to the command and scrubs it, encoded or not, from what comes back', async () => {
+  const key = `${SECRET}-key`;
+  const command = 'printf %s "$TOKEN" | wc -c; echo "$TOKEN"; printf %s "$TOKEN" | base64; printf %s "$TOKEN" | xxd -p | tr -d "\\n"; echo; echo "$TOKEN" >&2; exit 3';
+  const r = await h.call('run_with_secret', { name: 'TEST_KEY', env_var: 'TOKEN', command, cwd: h.tmp });
+  assert.equal(r.status, 'ok');
+  assert.equal(r.data.exit_code, 3);
+  const lines = r.data.stdout.trim().split('\n');
+  assert.equal(Number(lines[0].trim()), key.length, 'the command saw the real key');
+  assert.deepEqual(lines.slice(1), ['[secret]', '[secret]', '[secret]']);
+  assert.equal(r.data.stderr, '[secret]\n');
+  assert.ok(!r.raw.includes(SECRET));
+  assert.ok(!fs.readFileSync(h.logFile, 'utf8').includes(SECRET));
+});
+
+test('run_with_secret: refused, nothing runs', async () => {
+  fs.writeFileSync(h.approveFlag, 'no');
+  const marker = `${h.tmp}/ran`;
+  const r = await h.call('run_with_secret', { name: 'TEST_KEY', env_var: 'TOKEN', command: `touch ${marker}`, cwd: h.tmp });
+  fs.writeFileSync(h.approveFlag, 'yes');
+  assert.equal(r.status, 'denied');
+  assert.ok(!fs.existsSync(marker));
 });

@@ -68,3 +68,14 @@ test('validateRequest: organize takes 1 to 50 known actions with every field pre
   bad('move everything');
   assert.deepEqual(validateRequest({ op: 'trash' }), { op: 'trash', args: {} });
 });
+
+test('validateRequest: save_secret and run take env-style names and bounded strings', () => {
+  assert.deepEqual(validateRequest({ op: 'save_secret', args: { name: 'OPENAI_API_KEY', folder: 'env' } }), { op: 'save_secret', args: { name: 'OPENAI_API_KEY', folder: 'env' } });
+  assert.throws(() => validateRequest({ op: 'save_secret', args: {} }), /name/);
+  assert.throws(() => validateRequest({ op: 'save_secret', args: { name: 'rm -rf' } }), /name/);
+  const run = { name: 'OPENAI_API_KEY', env_var: 'OPENAI_API_KEY', command: 'npm test', cwd: '/tmp' };
+  assert.deepEqual(validateRequest({ op: 'run', args: run }), { op: 'run', args: run });
+  assert.throws(() => validateRequest({ op: 'run', args: { ...run, env_var: 'PATH=x' } }), /env_var/);
+  assert.throws(() => validateRequest({ op: 'run', args: { ...run, command: 'x'.repeat(1001) } }), /command/);
+  assert.throws(() => validateRequest({ op: 'run', args: { ...run, command: undefined } }), /command/);
+});

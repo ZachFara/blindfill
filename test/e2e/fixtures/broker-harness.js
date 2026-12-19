@@ -24,11 +24,13 @@ export async function startBroker({ origin, secret, entry = 'main.js' }) {
     store: path.join(tmp, 'store.jsonl'),
     approveFlag: write('approve-flag', 'yes', 0o644),
     credsFile: write('creds', '', 0o600),
+    secretFile: write('secret', '', 0o600),
   };
   const socket = path.join(tmp, 'broker.sock');
   const approve = write('approve.sh', `#!/bin/sh\n[ "$(cat '${h.approveFlag}')" = yes ]\n`);
   const master = write('master.sh', '#!/bin/sh\nprintf test-master\n');
   const creds = write('creds.sh', `#!/bin/sh\n[ -s '${h.credsFile}' ] && cat '${h.credsFile}'\n`);
+  const secretCmd = write('secret.sh', `#!/bin/sh\n[ -s '${h.secretFile}' ] && cat '${h.secretFile}'\n`);
   h.socket = socket;
   h.extSocket = path.join(tmp, 'ext.sock');
   const broker = spawn(process.execPath, [path.join(root, 'packages/broker/src/', entry)], {
@@ -42,6 +44,7 @@ export async function startBroker({ origin, secret, entry = 'main.js' }) {
       BLINDFILL_APPROVE_CMD: approve,
       BLINDFILL_MASTER_CMD: master,
       BLINDFILL_LOGIN_CMD: creds,
+      BLINDFILL_SECRET_CMD: secretCmd,
       FAKE_SITE: origin,
       FAKE_SECRET: secret,
       FAKE_BW_LOG: h.bwLog,
