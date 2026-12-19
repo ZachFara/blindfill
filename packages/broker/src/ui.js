@@ -53,7 +53,7 @@ export function makeUi(env = process.env) {
       }
       const r = await exec('/usr/bin/osascript', [
         '-e',
-        'text returned of (display dialog "Unlock Bitwarden for blindfill. The vault stays unlocked for blindfill until Chrome quits. The master password itself is not kept." with title "blindfill" default answer "" with hidden answer buttons {"Cancel", "Unlock"} default button "Unlock")',
+        'text returned of (display dialog "Unlock Bitwarden for blindfill. It stays unlocked for blindfill until 8 hours without use or the Mac sleeps. The master password itself is not kept." with title "blindfill" default answer "" with hidden answer buttons {"Cancel", "Unlock"} default button "Unlock")',
       ]);
       return r.ok ? r.out.replace(/\n$/, '') : null;
     },

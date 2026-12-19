@@ -86,3 +86,15 @@ test('folder and trash commands: names go on stdin, ids are checked, nothing is 
   assert.ok(!argLines.join(' ').includes('Work') && !argLines.join(' ').includes('--permanent'));
   await assert.rejects(vault.deleteFolder('../../x'));
 });
+
+test('unlock says why it failed: cancelled, or bw refused (never the password)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bf-vault-'));
+  const bin = path.join(dir, 'bw');
+  fs.writeFileSync(bin, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const why = [];
+  const refused = new BwVault({ bin, askMaster: async () => 'wrong-master', log: (l) => why.push(l) });
+  assert.equal(await refused.unlock(), false);
+  const cancelled = new BwVault({ bin, askMaster: async () => null, log: (l) => why.push(l) });
+  assert.equal(await cancelled.unlock(), false);
+  assert.deepEqual(why, ['unlock refused by bw: bw_exit_1', 'unlock cancelled']);
+});

@@ -23,7 +23,7 @@ export function runBroker({ extension, env = process.env }) {
     if (logFile) fs.appendFileSync(logFile, `${new Date().toISOString()} ${line}\n`);
   };
   const ui = makeUi(env);
-  const vault = new BwVault({ bin: env.BLINDFILL_BW ?? 'bw', askMaster: () => ui.askMaster() });
+  const vault = new BwVault({ bin: env.BLINDFILL_BW ?? 'bw', askMaster: () => ui.askMaster(), log });
   const broker = new Broker({
     vault,
     ui,
