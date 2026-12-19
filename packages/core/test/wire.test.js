@@ -43,3 +43,12 @@ test('the status list is closed and has no field that could carry a secret', () 
   assert.ok(STATUSES.includes('submitted'));
   assert.ok(STATUSES.every((s) => /^[a-z_]+$/.test(s)));
 });
+
+test('validateRequest: vault ops take bounded string args and no origin; unknown args are dropped', () => {
+  assert.deepEqual(validateRequest({ op: 'search', args: { query: 'git', folder: 'Work', evil: 1 } }), { op: 'search', args: { query: 'git', folder: 'Work' } });
+  assert.deepEqual(validateRequest({ op: 'search' }), { op: 'search', args: {} });
+  assert.deepEqual(validateRequest({ op: 'folders' }), { op: 'folders', args: {} });
+  assert.throws(() => validateRequest({ op: 'search', args: { query: 5 } }), /query/);
+  assert.throws(() => validateRequest({ op: 'search', args: { query: 'x'.repeat(201) } }), /query/);
+  assert.ok(STATUSES.includes('ok'));
+});

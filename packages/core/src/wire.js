@@ -4,6 +4,7 @@ const MAX_FRAME = 1024 * 1024; // Chrome caps host-bound messages at 1 MB.
 
 /** The only answers the broker ever gives the MCP side. None can carry a secret. */
 export const STATUSES = [
+  'ok',
   'submitted',
   'submitted_hold',
   'username_only',
@@ -50,10 +51,24 @@ export class NativeDecoder {
   }
 }
 
+const ORIGIN_OPS = ['login', 'code', 'save', 'delete'];
+const ARG_OPS = { search: ['query', 'folder'], folders: [] }; // op -> allowed string args
+
 /** Validate a request arriving on the broker socket. Returns a fresh object with known fields only. */
 export function validateRequest(req) {
   if (!req || typeof req !== 'object') throw new Error('request must be an object');
-  if (!['login', 'code', 'save', 'delete'].includes(req.op)) throw new Error('unknown op');
-  if (typeof req.origin !== 'string' || !req.origin) throw new Error('origin is required');
-  return { op: req.op, origin: req.origin };
+  if (ORIGIN_OPS.includes(req.op)) {
+    if (typeof req.origin !== 'string' || !req.origin) throw new Error('origin is required');
+    return { op: req.op, origin: req.origin };
+  }
+  const allowed = ARG_OPS[req.op];
+  if (!allowed) throw new Error('unknown op');
+  const args = {};
+  for (const k of allowed) {
+    const v = req.args?.[k];
+    if (v === undefined) continue;
+    if (typeof v !== 'string' || v.length > 200) throw new Error(`${k} must be a string of at most 200 characters`);
+    args[k] = v;
+  }
+  return { op: req.op, args };
 }

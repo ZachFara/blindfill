@@ -52,6 +52,9 @@ agent ──MCP stdio──▶ blindfill-mcp ──unix socket──▶ broker (
 - `packages/mcp`: the MCP server the agent talks to. Four tools: `sign_in(origin)`, `fill_code(origin)`,
   `save_login(origin)` (the person types the login into a dialog; the broker writes it to bw on stdin) and
   `delete_login(origin)` (moves the exact-site login to Bitwarden's trash, never permanently). Writes always need Touch ID.
+  Reads: `search_vault` and `list_folders` return data built only by `publicView` (packages/core/src/view.js): no
+  passwords, codes, passkeys, hidden fields, history, card or identity details. Items with Bitwarden's master password
+  re-prompt ticked are private and show only name, folder and websites.
 - `extension/`: Manifest V3 extension. Holds no vault. Receives one fill at a time and injects a single function.
 - `helpers/approve`: a Swift script that shows the Touch ID prompt (LocalAuthentication). Falls back to a dialog.
 

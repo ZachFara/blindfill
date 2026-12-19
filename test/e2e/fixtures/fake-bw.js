@@ -14,9 +14,25 @@ const items = [
     id: '0b6f7a1e-1111-4c1d-9e6a-000000000001',
     name: 'test site',
     type: 1,
+    folderId: 'f-bank',
+    notes: 'plain note',
+    fields: [{ name: 'pin', value: `${process.env.FAKE_SECRET}-field`, type: 1 }],
+    passwordHistory: [{ password: `${process.env.FAKE_SECRET}-history`, lastUsedDate: '2026-01-01' }],
     login: { username: 'zach@example.com', password: process.env.FAKE_SECRET, totp: 'otpauth://totp/x?secret=ABC', uris: [{ uri: site, match: null }] },
   },
+  {
+    id: '0b6f7a1e-2222-4c1d-9e6a-000000000002',
+    name: 'private bank',
+    type: 1,
+    reprompt: 1,
+    folderId: 'f-bank',
+    notes: 'PRIVATE-NOTE',
+    login: { username: 'PRIVATE-USER', password: `${process.env.FAKE_SECRET}-bank`, uris: [{ uri: 'https://bank.example', match: null }] },
+  },
+  { id: '0b6f7a1e-3333-4c1d-9e6a-000000000003', name: 'visa', type: 3, card: { number: `${process.env.FAKE_SECRET}-4111`, code: '123' } },
 ];
+const folders = [{ id: 'f-bank', name: 'Banking' }];
+const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 
 if (args[0] === 'unlock') {
   if (process.env.BLINDFILL_MASTER !== 'test-master') process.exit(1);
@@ -25,7 +41,17 @@ if (args[0] === 'unlock') {
   process.stdout.write('Syncing complete.');
 } else if (args[0] === 'list' && args[1] === 'items') {
   if (process.env.BW_SESSION !== SESSION) process.exit(1);
-  process.stdout.write(JSON.stringify(items));
+  const q = flag('--search')?.toLowerCase();
+  const fid = flag('--folderid');
+  const url = flag('--url');
+  const hit = (it) =>
+    (!q || JSON.stringify([it.name, it.login?.username, it.login?.uris]).toLowerCase().includes(q)) &&
+    (!fid || it.folderId === fid) &&
+    (!url || (it.login?.uris ?? []).some((u) => u.uri === url));
+  process.stdout.write(JSON.stringify(items.filter(hit)));
+} else if (args[0] === 'list' && args[1] === 'folders') {
+  if (process.env.BW_SESSION !== SESSION) process.exit(1);
+  process.stdout.write(JSON.stringify(folders));
 } else if (args[0] === 'get' && args[1] === 'totp') {
   if (process.env.BW_SESSION !== SESSION) process.exit(1);
   process.stdout.write(process.env.FAKE_CODE);

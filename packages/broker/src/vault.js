@@ -55,6 +55,16 @@ export class BwVault {
     return JSON.parse(out);
   }
 
+  async listAll({ search, folderId } = {}) {
+    await run(this.bin, ['sync'], { BW_SESSION: this.session }).catch(() => {});
+    const args = ['list', 'items', ...(search ? ['--search', search] : []), ...(folderId ? ['--folderid', folderId] : [])];
+    return JSON.parse(await run(this.bin, args, { BW_SESSION: this.session }));
+  }
+
+  async folders() {
+    return JSON.parse(await run(this.bin, ['list', 'folders'], { BW_SESSION: this.session }));
+  }
+
   async totp(id) {
     if (!ITEM_ID.test(id)) throw new Error('bad item id');
     return (await run(this.bin, ['get', 'totp', id], { BW_SESSION: this.session })).trim();

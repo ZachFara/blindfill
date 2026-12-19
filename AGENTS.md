@@ -20,6 +20,8 @@ An idea not in the spec goes on "Next" in PROGRESS.md.
 A password, one-time code, master password or bw session key must never reach: the MCP server, the broker socket,
 any log, any command line, or any tool result. Two paths carry secrets: `Broker` -> `ExtensionLink.fill` -> `fillInPage`
 (sign-in), and `ui.askLogin` -> `Broker` -> `BwVault.create`/`edit` on bw's stdin (save).
+Vault reads answer with `data`, built only by `publicView` in packages/core/src/view.js (an allow-list; private items,
+re-prompt ticked, show only name, folder and websites). Never add a field to it without a leak test.
 Any change on that path needs an end-to-end test that fails if the secret leaks, and a check that the test can fail.
 
 ## Run, test, lint
