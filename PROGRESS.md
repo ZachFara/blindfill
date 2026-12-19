@@ -79,11 +79,17 @@ prompt a choice. 3 unit tests and 1 e2e test; mutation check: adding `--permanen
 - Always-on service as a launchd agent; Chrome's host relays to its `ext.sock`; each new connection needs Touch ID once,
   bound to that connection (PRs 14, 15). Installed on the Mac (service up, relay connected).
 - NOT verified live: master password dialog and Touch ID from the launchd agent, and a real sign-in through the relay.
-- Extension backoff never resets, so Chrome can take up to a minute to reconnect after a service restart (MIT-891).
+- Extension backoff now resets after a healthy connection (PR 17; needs the extension reloaded once).
+
+### Vault writes and secrets (2026-12-19)
+- `organize(actions)` and `list_trash` (PR 18): folders, move, rename, websites, usernames, notes, trash, restore.
+  Plans first, then one Touch ID listing every change (max 10, quoted, one line, websites by host; PR 19).
+- `save_secret` and `run_with_secret` (PR 19, 20): keys stored as `env:NAME`; each run approved with the whole command
+  shown; output scrubbed (value, base64, URL, hex) over the full output before keeping the last 64 KB.
+- NOT verified live: any of these against the real `bw` and dialogs.
 
 ## Next
-0. Remaining vault tools: folders create/rename/delete, organize batch, trash restore, save_secret, run_with_secret
-   (Cairn MIT-881 to 886).
+0. Live test of the service and the vault tools with the owner (MIT-890).
 1. Replace fake-bw output shapes with a redacted capture of real `bw list items` output.
 2. Decide a licence before inviting others (MIT is the usual choice for this kind of tool).
 3. Narrow the pre-fill gap: ask agent vendors for a "no page scripts during fill" hook; meanwhile consider
