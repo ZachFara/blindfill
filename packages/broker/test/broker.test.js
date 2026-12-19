@@ -279,3 +279,40 @@ test('health leaves private items out entirely', async () => {
   const r = await broker.handle({ op: 'health', args: {} });
   assert.ok(!JSON.stringify(r.data).includes('"2"'), 'private item reported');
 });
+
+test('tick locks the vault after idleMs without a request, and after the Mac slept', async () => {
+  let t = 0;
+  const locks = [];
+  const vault = { lock: () => locks.push(t), isUnlocked: () => true };
+  const broker = new Broker({ vault, ui: {}, extension: {}, now: () => t, idleMs: 60_000 });
+  t = 30_000;
+  broker.tick();
+  assert.deepEqual(locks, []);
+  t = 61_000;
+  broker.tick(); // idle past 60 s
+  assert.deepEqual(locks, [61_000]);
+  const sleeper = new Broker({ vault, ui: {}, extension: {}, now: () => t, idleMs: 60 * 60_000 });
+  t += 60_000;
+  sleeper.tick();
+  t += 20 * 60_000; // a 20-minute gap between ticks means the Mac slept
+  sleeper.tick();
+  assert.equal(locks.length, 2);
+});
+
+test('a request resets the idle clock and drops sign-in grants when the vault locks', async () => {
+  let t = 0;
+  const { broker, calls } = setup();
+  broker.now = () => t;
+  broker.idleMs = 60_000;
+  await broker.handle({ op: 'login', origin: 'https://github.com' });
+  t = 50_000;
+  await broker.handle({ op: 'login', origin: 'https://github.com' }); // grant reused, clock reset
+  t = 100_000;
+  broker.tick();
+  assert.equal(calls.approve.length, 1);
+  t = 200_000;
+  broker.tick();
+  await broker.handle({ op: 'login', origin: 'https://github.com' });
+  assert.equal(calls.unlock, 2);
+  assert.equal(calls.approve.length, 2);
+});
