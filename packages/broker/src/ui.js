@@ -1,4 +1,4 @@
-// Prompts shown to the person: approval (Touch ID where possible), account choice, master password.
+// Prompts shown to the person: approval (Touch ID where possible), account choice, master password, a login to save.
 // Each prompt is an external command so other platforms (or tests) can swap one in through an environment variable.
 
 import { execFile } from 'node:child_process';
@@ -56,6 +56,25 @@ export function makeUi(env = process.env) {
         'text returned of (display dialog "Unlock Bitwarden for blindfill. The vault stays unlocked for blindfill until Chrome quits. The master password itself is not kept." with title "blindfill" default answer "" with hidden answer buttons {"Cancel", "Unlock"} default button "Unlock")',
       ]);
       return r.ok ? r.out.replace(/\n$/, '') : null;
+    },
+
+    async askLogin(host) {
+      if (custom('BLINDFILL_LOGIN_CMD')) {
+        const r = await exec(custom('BLINDFILL_LOGIN_CMD'), [host]);
+        const [username, password] = r.out.split('\n');
+        return r.ok && password ? { username, password } : null;
+      }
+      const ask = async (prompt, hidden) => {
+        const r = await exec('/usr/bin/osascript', [
+          '-e',
+          `text returned of (display dialog ${q(prompt)} with title "blindfill" default answer ""${hidden ? ' with hidden answer' : ''} buttons {"Cancel", "Save"} default button "Save")`,
+        ]);
+        return r.ok ? r.out.replace(/\n$/, '') : null;
+      };
+      const username = await ask(`Username or email for ${host}`, false);
+      if (username === null) return null;
+      const password = await ask(`Password for ${host}. It goes straight into Bitwarden; the agent never sees it.`, true);
+      return password ? { username, password } : null;
     },
   };
 }

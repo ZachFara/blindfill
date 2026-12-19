@@ -17,6 +17,9 @@ function run(bin, args, env, input) {
   });
 }
 
+const ITEM_ID = /^[0-9a-f-]{8,64}$/i;
+const encode = (item) => Buffer.from(JSON.stringify(item), 'utf8').toString('base64');
+
 export class BwVault {
   constructor({ bin = 'bw', askMaster }) {
     this.bin = bin;
@@ -53,7 +56,17 @@ export class BwVault {
   }
 
   async totp(id) {
-    if (!/^[0-9a-f-]{8,64}$/i.test(id)) throw new Error('bad item id');
+    if (!ITEM_ID.test(id)) throw new Error('bad item id');
     return (await run(this.bin, ['get', 'totp', id], { BW_SESSION: this.session })).trim();
+  }
+
+  // The item (with its password) goes on stdin, never on the command line where `ps` could read it.
+  async create(item) {
+    await run(this.bin, ['create', 'item'], { BW_SESSION: this.session }, encode(item));
+  }
+
+  async edit(id, item) {
+    if (!ITEM_ID.test(id)) throw new Error('bad item id');
+    await run(this.bin, ['edit', 'item', id], { BW_SESSION: this.session }, encode(item));
   }
 }

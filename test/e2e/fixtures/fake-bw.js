@@ -29,6 +29,13 @@ if (args[0] === 'unlock') {
 } else if (args[0] === 'get' && args[1] === 'totp') {
   if (process.env.BW_SESSION !== SESSION) process.exit(1);
   process.stdout.write(process.env.FAKE_CODE);
+} else if ((args[0] === 'create' || args[0] === 'edit') && args[1] === 'item') {
+  // The item arrives base64-encoded on stdin; the store file stands in for the vault, so it is meant to hold secrets.
+  if (process.env.BW_SESSION !== SESSION) process.exit(1);
+  const item = JSON.parse(Buffer.from(fs.readFileSync(0, 'utf8').trim(), 'base64').toString('utf8'));
+  if (args[0] === 'edit') item.id = args[2];
+  fs.appendFileSync(process.env.FAKE_BW_STORE, `${JSON.stringify({ op: args[0], item })}\n`);
+  process.stdout.write(JSON.stringify({ ...item, id: item.id ?? 'new-item-id' }));
 } else {
   process.exit(2);
 }

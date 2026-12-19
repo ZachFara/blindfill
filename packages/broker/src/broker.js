@@ -1,7 +1,7 @@
 // The decision logic: validate, unlock, match, approve, hand the secret to the extension, answer with a status.
 // Secrets only ever go to `extension.fill`. Everything returned from `handle` is a status from the closed list.
 
-import { parseOrigin, selectItems, validateRequest, STATUSES } from '@blindfill/core';
+import { parseOrigin, selectItems, uriMatches, validateRequest, STATUSES } from '@blindfill/core';
 
 const GRANT_MS = 2 * 60 * 1000;
 
@@ -37,16 +37,10 @@ export class Broker {
       if (ok === false || !this.vault.isUnlocked()) return 'locked';
     }
 
-    let listed;
-    try {
-      listed = await this.vault.list(origin);
-    } catch {
-      // The session went stale (another bw unlock, or bw logged out): drop it and unlock once more.
-      this.vault.lock();
-      const ok = await this.vault.unlock();
-      if (ok === false || !this.vault.isUnlocked()) return 'locked';
-      listed = await this.vault.list(origin);
-    }
+    if (req.op === 'save') return this.#save(origin);
+
+    const listed = await this.#list(origin);
+    if (listed === null) return 'locked';
     const items = selectItems(listed, origin);
     if (items.length === 0) return 'no_match';
 
@@ -75,6 +69,56 @@ export class Broker {
     const reply = await this.extension.fill(msg);
     msg = null;
     return typeof reply?.status === 'string' ? reply.status : 'error';
+  }
+
+  async #list(origin) {
+    try {
+      return await this.vault.list(origin);
+    } catch {
+      // The session went stale (another bw unlock, or bw logged out): drop it and unlock once more.
+      this.vault.lock();
+      const ok = await this.vault.unlock();
+      if (ok === false || !this.vault.isUnlocked()) return null;
+      return this.vault.list(origin);
+    }
+  }
+
+  // The person types the login into a dialog; it goes from there to bw's stdin and nowhere else.
+  async #save(origin) {
+    const host = new URL(origin).host;
+    // Never auto-approved: a write to the vault always needs the person.
+    if ((await this.ui.approve(`allow an agent to save a login for ${host} (you type it next)`)) !== true) return 'denied';
+    const creds = await this.ui.askLogin(host);
+    if (!creds?.password) return 'denied';
+    const username = creds.username ?? '';
+    const listed = await this.#list(origin);
+    if (listed === null) return 'locked';
+    const same = (Array.isArray(listed) ? listed : []).find(
+      (it) => it?.type === 1 && (it.login?.username ?? '') === username && (it.login.uris ?? []).some((u) => uriMatches(u, origin)),
+    );
+    if (same) {
+      const old = same.login.password;
+      same.login.password = creds.password;
+      if (old && old !== creds.password) {
+        same.passwordHistory = [{ lastUsedDate: new Date(this.now()).toISOString(), password: old }, ...(same.passwordHistory ?? [])];
+      }
+      await this.vault.edit(same.id, same);
+    } else {
+      await this.vault.create({
+        type: 1,
+        name: host,
+        notes: null,
+        favorite: false,
+        folderId: null,
+        organizationId: null,
+        collectionIds: null,
+        fields: [],
+        reprompt: 0,
+        login: { username, password: creds.password, totp: null, uris: [{ uri: origin, match: null }] },
+      });
+    }
+    this.grants.delete(origin);
+    return 'saved';
   }
 
   #granted(origin, items) {

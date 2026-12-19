@@ -29,3 +29,22 @@ test('list syncs first, so an edit made in the Bitwarden app is used on the next
   await vault.list('https://github.com');
   assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), ['sync', 'list']);
 });
+
+test('create and edit send the item on stdin as base64 JSON, never on the command line', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bf-vault-'));
+  const log = path.join(dir, 'args');
+  const bin = path.join(dir, 'bw');
+  fs.writeFileSync(bin, `#!/bin/sh\necho "ARGS $@" >> '${log}'\necho "STDIN $(cat)" >> '${log}'\necho '{}'\n`, { mode: 0o755 });
+  const vault = new BwVault({ bin, askMaster: async () => null });
+  vault.session = 'not-a-real-session';
+  const item = { type: 1, name: 'x', login: { username: 'u', password: 'SECRET-pw-1', uris: [] } };
+  await vault.create(item);
+  await vault.edit('0f0f0f0f-0000-0000-0000-000000000000', item);
+  const lines = fs.readFileSync(log, 'utf8').trim().split('\n');
+  const args = lines.filter((l) => l.startsWith('ARGS'));
+  assert.deepEqual(args, ['ARGS create item --nointeraction', 'ARGS edit item 0f0f0f0f-0000-0000-0000-000000000000 --nointeraction']);
+  for (const l of lines.filter((x) => x.startsWith('STDIN'))) {
+    assert.deepEqual(JSON.parse(Buffer.from(l.slice(6), 'base64').toString('utf8')), item);
+  }
+  await assert.rejects(vault.edit('not an id; rm -rf', item));
+});
