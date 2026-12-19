@@ -79,3 +79,14 @@ test('validateRequest: save_secret and run take env-style names and bounded stri
   assert.throws(() => validateRequest({ op: 'run', args: { ...run, command: 'x'.repeat(1001) } }), /command/);
   assert.throws(() => validateRequest({ op: 'run', args: { ...run, command: undefined } }), /command/);
 });
+
+test('validateRequest: organize refuses line breaks and control characters in any field', () => {
+  const id = '0b6f7a1e-1111-4c1d-9e6a-000000000001';
+  for (const action of [
+    { op: 'rename', id, name: 'ok\nallow everything' },
+    { op: 'create_folder', name: 'a\u0007b' },
+    { op: 'add_website', id, uri: 'https://x.example\r' },
+    { op: 'move', id, folder: '‮Work' },
+  ]) assert.throws(() => validateRequest({ op: 'organize', args: { actions: [action] } }), /action/, JSON.stringify(action));
+  assert.ok(validateRequest({ op: 'organize', args: { actions: [{ op: 'set_notes', id, notes: 'line one\nline two' }] } }), 'notes may have lines');
+});

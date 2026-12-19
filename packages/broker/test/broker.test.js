@@ -410,7 +410,7 @@ test('organize asks Touch ID once with a summary, then applies every action in o
   ]);
   assert.deepEqual(res, { status: 'ok', data: { done: 7 } });
   assert.equal(calls.approve.length, 1);
-  for (const words of ['create folder Work', 'move github to Work', 'rename github', 'trash bank']) assert.ok(calls.approve[0].includes(words), words);
+  for (const words of ['create folder "Work"', 'move "github" to "Work"', 'rename "github"', 'trash "bank"']) assert.ok(calls.approve[0].includes(words), words);
   assert.deepEqual(calls.saved.map((x) => x.op), ['create_folder', 'edit', 'edit', 'edit', 'edit', 'edit', 'trash']);
   const lastA = calls.saved.filter((x) => x.id === A).at(-1).item;
   assert.equal(lastA.folderId, 'f-new');
@@ -538,4 +538,17 @@ test('run: an unknown key asks nothing; refused, nothing runs; it asks every tim
   await twice.broker.handle({ op: 'run', args: runArgs });
   await twice.broker.handle({ op: 'run', args: runArgs });
   assert.equal(twice.calls.approve.length, 2);
+});
+
+test('organize shows every change, quoted, with websites by host; a batch too big for one prompt is refused', async () => {
+  const { broker, calls } = setup({ items: [named(A, 'github')] });
+  await organize(broker, [{ op: 'add_website', id: A, uri: 'https://github.com.evil.example/login?x=1' }, { op: 'rename', id: A, name: 'GitHub' }]);
+  assert.match(calls.approve[0], /add website "github\.com\.evil\.example" to "github"/);
+  assert.match(calls.approve[0], /rename "github" to "GitHub"/);
+  const bad = await organize(broker, [{ op: 'add_website', id: A, uri: 'not a url' }]);
+  assert.equal(bad.status, 'no_match');
+  const big = await organize(broker, Array.from({ length: 11 }, (_, i) => ({ op: 'rename', id: A, name: `n${i}` })));
+  assert.equal(big.status, 'no_match');
+  assert.match(big.data.problems[0], /split/);
+  assert.equal(calls.approve.length, 1);
 });
