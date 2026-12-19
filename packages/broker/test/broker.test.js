@@ -317,41 +317,59 @@ test('a request resets the idle clock and drops sign-in grants when the vault lo
   assert.equal(calls.approve.length, 2);
 });
 
-// An extension reached through the always-on service starts untrusted: the first fill needs Touch ID.
+// An extension reached through the always-on service: the current connection starts untrusted.
 function relayed(opts) {
   const s = setup(opts);
-  Object.assign(s.broker.extension, { connected: true, trusted: false, trust() { this.trusted = true; } });
+  const conn = (fills) => ({ trusted: false, fill: async (msg) => (fills.push(msg), { status: 'submitted' }) });
+  s.link = conn(s.calls.fills);
+  s.conn = conn;
+  s.broker.extension = { current: () => s.link };
   return s;
 }
 
 test('relay: an auto-approved site still asks once before the first fill through a new Chrome connection', async () => {
-  const { broker, calls } = relayed({ autoApprove: () => true });
-  assert.equal((await broker.handle({ op: 'login', origin: 'https://github.com' })).status, 'submitted');
-  assert.equal(calls.approve.length, 1);
-  assert.match(calls.approve[0], /Chrome/);
-  await broker.handle({ op: 'login', origin: 'https://github.com' });
-  assert.equal(calls.approve.length, 1, 'trusted after the first approval');
+  const s = relayed({ autoApprove: () => true });
+  assert.equal((await s.broker.handle({ op: 'login', origin: 'https://github.com' })).status, 'submitted');
+  assert.equal(s.calls.approve.length, 1);
+  assert.match(s.calls.approve[0], /Chrome/);
+  await s.broker.handle({ op: 'login', origin: 'https://github.com' });
+  assert.equal(s.calls.approve.length, 1, 'trusted after the first approval');
 });
 
-test('relay: a site approval also trusts the connection (one prompt, not two)', async () => {
-  const { broker, calls } = relayed();
-  assert.equal((await broker.handle({ op: 'login', origin: 'https://github.com' })).status, 'submitted');
-  assert.equal(calls.approve.length, 1);
-  assert.equal(broker.extension.trusted, true);
+test('relay: a site approval also trusts the connection, and its prompt says so', async () => {
+  const s = relayed();
+  assert.equal((await s.broker.handle({ op: 'login', origin: 'https://github.com' })).status, 'submitted');
+  assert.equal(s.calls.approve.length, 1);
+  assert.match(s.calls.approve[0], /github\.com/);
+  assert.match(s.calls.approve[0], /Chrome that just connected/);
+  assert.equal(s.link.trusted, true);
 });
 
 test('relay: refusing the connection fills nothing', async () => {
-  const { broker, calls } = relayed({ autoApprove: () => true, approve: false });
-  assert.equal((await broker.handle({ op: 'login', origin: 'https://github.com' })).status, 'denied');
-  assert.equal(calls.fills.length, 0);
-  assert.equal(broker.extension.trusted, false);
+  const s = relayed({ autoApprove: () => true, approve: false });
+  assert.equal((await s.broker.handle({ op: 'login', origin: 'https://github.com' })).status, 'denied');
+  assert.equal(s.calls.fills.length, 0);
+  assert.equal(s.link.trusted, false);
 });
 
 test('relay: with Chrome not connected, sign-in answers no_extension without asking', async () => {
-  const { broker, calls } = relayed();
-  broker.extension.connected = false;
-  assert.equal((await broker.handle({ op: 'login', origin: 'https://github.com' })).status, 'no_extension');
-  assert.equal(calls.approve.length, 0);
+  const s = relayed();
+  s.link = null;
+  assert.equal((await s.broker.handle({ op: 'login', origin: 'https://github.com' })).status, 'no_extension');
+  assert.equal(s.calls.approve.length, 0);
+});
+
+test('relay: a program that connects while the prompt is open gets neither trust nor the password', async () => {
+  const s = relayed({ autoApprove: () => true });
+  const intruderFills = [];
+  const intruder = s.conn(intruderFills);
+  s.broker.ui.approve = async () => {
+    s.link = intruder; // connects during the Touch ID prompt
+    return true;
+  };
+  await s.broker.handle({ op: 'login', origin: 'https://github.com' });
+  assert.deepEqual(intruderFills, []);
+  assert.equal(intruder.trusted, false);
 });
 
 test('a wake noticed during a request still locks once the request ends', async () => {

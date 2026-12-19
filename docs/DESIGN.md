@@ -49,7 +49,10 @@ agent ──MCP stdio──▶ blindfill-mcp ──unix socket──▶ broker (
   vault stays unlocked across Chrome restarts and vault tools work with Chrome closed. It locks after `unlockMinutes`
   without a request (config.json, default 480) or when the Mac sleeps. The Chrome-started host (`main.js`) then only
   relays native messages to the service's `ext.sock`. Any program of the user's could connect to that socket, so each
-  new connection is untrusted until the person approves it with Touch ID (a site approval in the same request counts).
+  new connection is untrusted until the person approves it with Touch ID (a site approval in the same request counts,
+  and its prompt names the new Chrome). Trust and the secret are bound to the connection that was current when the
+  request started, so a program that connects while a prompt is open gets neither. Limit: the service cannot check
+  which program is on the other end of `ext.sock`; the Touch ID prompt is the guard.
   Without the service, `main.js` runs the broker itself, as before.
 - `packages/broker`: the native messaging host Chrome starts for the extension. It unlocks `bw` once (master password
   in a native macOS dialog, held in memory only), runs the approval prompt, looks up the item and sends the secret to
