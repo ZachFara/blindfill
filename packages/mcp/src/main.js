@@ -26,6 +26,13 @@ const HELP = {
   error: 'Something went wrong. Ask the person to sign in themselves.',
 };
 
+const INSTRUCTIONS = `Use blindfill whenever a site in the person's Chrome needs a login. Never ask the person for a password or code, never type one, and never read one from the page.
+1. Open the site's login page in Chrome and keep only one tab on that origin (two tabs give ambiguous_tab).
+2. Call sign_in with the origin, e.g. https://github.com. Do not read the page or take screenshots until it returns.
+3. Read the page to see whether it worked. On username_only, call sign_in again on the password page.
+4. If the site asks for a one-time code, call fill_code once. A passkey, security key or failed fill_code is for the person: ask them to finish that step.
+5. On denied, stop and do not retry. On no_match, tell the person the login is missing from Bitwarden or has no website saved. On error, ask them to sign in themselves.`;
+
 function socketPath(env = process.env) {
   if (env.BLINDFILL_SOCKET) return env.BLINDFILL_SOCKET;
   const home = env.HOME ?? '/tmp';
@@ -72,7 +79,7 @@ const originArg = z.object({
 });
 
 export function createServer() {
-  const server = new McpServer({ name: 'blindfill', version: '0.1.0' });
+  const server = new McpServer({ name: 'blindfill', version: '0.1.0' }, { instructions: INSTRUCTIONS });
   server.registerTool(
     'sign_in',
     {
