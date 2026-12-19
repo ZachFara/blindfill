@@ -25,6 +25,11 @@ fake `bw` and a local test site. 26 unit tests and 12 end-to-end tests pass, thr
 2. The first commit on main went in with a flaky e2e test (a harness race on navigating pages); fixed on
    fix/e2e-navigation-race. Main was the only branch in a new repo, so that first commit could not go through a PR.
 
+### Auto-approve (feat/auto-approve)
+Owner asked for unattended sign-ins. Added an exact-origin `autoApprove` list in config.json, seeded with
+github.com and www.amazon.com by the install script. 5 new unit tests (31 total). Not covered end to end: the e2e
+site is http://127.0.0.1 and the list is https-only by design.
+
 ## Next
 1. Owner test on the Mac: install, then a real sign-in on a throwaway account with Touch ID.
 2. Replace fake-bw output shapes with a redacted capture of real `bw list items` output.

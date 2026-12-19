@@ -65,6 +65,20 @@ Add the MCP server to your agent, for example in a Claude config:
 { "mcpServers": { "blindfill": { "command": "node", "args": ["/path/to/blindfill/packages/mcp/src/main.js"] } } }
 ```
 
+### Auto-approve (no prompt)
+
+To let agents sign in to some sites with nobody at the computer, list them in
+`~/Library/Application Support/blindfill/config.json`:
+
+```json
+{ "autoApprove": ["https://github.com", "https://www.amazon.com"] }
+```
+
+Exact https origins only: no wildcards, and subdomains are not included unless listed. Changes apply on the next
+request. Keep email, banking and Apple or Google accounts off this list: an agent misled by a web page could otherwise
+sign in there with nobody to stop it, and email can reset everything else. If a listed site has more than one saved
+account, blindfill still asks which one. The vault still needs your master password once after Chrome restarts.
+
 Tools: `sign_in(origin)` and `fill_code(origin)`. The agent opens the login page, calls `sign_in` with the page's
 origin, and checks the page afterwards.
 

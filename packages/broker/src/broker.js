@@ -6,8 +6,8 @@ import { parseOrigin, selectItems, validateRequest, STATUSES } from '@blindfill/
 const GRANT_MS = 2 * 60 * 1000;
 
 export class Broker {
-  constructor({ vault, ui, extension, now = Date.now, allowLocalhost = false, holdMs = () => 0, log = () => {} }) {
-    Object.assign(this, { vault, ui, extension, now, allowLocalhost, holdMs, log });
+  constructor({ vault, ui, extension, now = Date.now, allowLocalhost = false, holdMs = () => 0, autoApprove = () => false, log = () => {} }) {
+    Object.assign(this, { vault, ui, extension, now, allowLocalhost, holdMs, autoApprove, log });
     this.grants = new Map(); // origin -> { itemId, expires }
     this.running = false;
   }
@@ -46,8 +46,12 @@ export class Broker {
       if (!item) return 'denied';
       const host = new URL(origin).host;
       const who = item.login.username || 'the saved account';
-      const ok = await this.ui.approve(`allow an agent to sign in to ${host} as ${who}`);
-      if (ok !== true) return 'denied';
+      if (this.autoApprove(origin) === true) {
+        this.log(`auto-approved ${host}`);
+      } else {
+        const ok = await this.ui.approve(`allow an agent to sign in to ${host} as ${who}`);
+        if (ok !== true) return 'denied';
+      }
       this.grants.set(origin, { itemId: item.id, expires: this.now() + GRANT_MS });
     }
 

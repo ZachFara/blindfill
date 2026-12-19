@@ -4,6 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { autoApproveList } from '@blindfill/core';
 import { Broker } from './broker.js';
 import { BwVault } from './vault.js';
 import { makeUi } from './ui.js';
@@ -42,6 +43,7 @@ const broker = new Broker({
   extension,
   log,
   allowLocalhost: env.BLINDFILL_ALLOW_LOCALHOST === '1',
+  autoApprove: (origin) => autoApproveList(readConfig())(origin), // read each time so edits apply without a restart
   holdMs: (origin) => Math.min(Number(readConfig().holdMs?.[origin] ?? 0) || 0, 10_000),
 });
 
