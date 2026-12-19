@@ -37,7 +37,17 @@ export class Broker {
       if (ok === false || !this.vault.isUnlocked()) return 'locked';
     }
 
-    const items = selectItems(await this.vault.list(origin), origin);
+    let listed;
+    try {
+      listed = await this.vault.list(origin);
+    } catch {
+      // The session went stale (another bw unlock, or bw logged out): drop it and unlock once more.
+      this.vault.lock();
+      const ok = await this.vault.unlock();
+      if (ok === false || !this.vault.isUnlocked()) return 'locked';
+      listed = await this.vault.list(origin);
+    }
+    const items = selectItems(listed, origin);
     if (items.length === 0) return 'no_match';
 
     let item = this.#granted(origin, items);

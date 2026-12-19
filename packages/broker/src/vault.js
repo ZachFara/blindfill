@@ -5,7 +5,8 @@ import { execFile } from 'node:child_process';
 
 function run(bin, args, env, input) {
   return new Promise((resolve, reject) => {
-    const child = execFile(bin, args, { env: { ...process.env, ...env }, maxBuffer: 64 * 1024 * 1024, timeout: 60_000 }, (err, stdout) => {
+    // --nointeraction: with a stale session bw would otherwise wait forever on a hidden master password prompt.
+    const child = execFile(bin, [...args, '--nointeraction'], { env: { ...process.env, ...env }, maxBuffer: 64 * 1024 * 1024, timeout: 60_000 }, (err, stdout) => {
       if (err) {
         const e = new Error('bw failed');
         e.code = `bw_exit_${err.code ?? 'unknown'}`;

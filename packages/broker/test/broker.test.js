@@ -9,7 +9,7 @@ function item(id, username, uri, totp = null) {
   return { id, name: `item ${id}`, type: 1, login: { username, password: SECRET, totp, uris: [{ uri, match: null }] } };
 }
 
-function setup({ items = [item('1', 'zach@example.com', 'https://github.com', 'otpauth://x')], approve = true, pick = 0, fillStatus = 'submitted' } = {}) {
+function setup({ items = [item('1', 'zach@example.com', 'https://github.com', 'otpauth://x')], approve = true, pick = 0, fillStatus = 'submitted', staleSessions = 0 } = {}) {
   const calls = { approve: [], choose: [], fills: [], unlock: 0, list: 0 };
   let unlocked = false;
   const vault = {
@@ -18,8 +18,12 @@ function setup({ items = [item('1', 'zach@example.com', 'https://github.com', 'o
       calls.unlock++;
       unlocked = true;
     },
+    lock: () => {
+      unlocked = false;
+    },
     list: async () => {
       calls.list++;
+      if (staleSessions-- > 0) throw Object.assign(new Error('bw failed'), { code: 'bw_exit_1' });
       return structuredClone(items);
     },
     totp: async () => CODE,
@@ -150,4 +154,12 @@ test('auto-approve does not loosen matching: a lookalike is still no_match', asy
   broker.autoApprove = () => true;
   assert.deepEqual(await broker.handle({ op: 'login', origin: 'https://github.com.evil.io' }), { status: 'no_match' });
   assert.equal(calls.fills.length, 0);
+});
+
+test('a stale bw session is dropped and the vault unlocked again, so no Chrome restart is needed', async () => {
+  const { broker, calls } = setup({ staleSessions: 1 });
+  const first = await broker.handle({ op: 'login', origin: 'https://github.com' });
+  assert.deepEqual(first, { status: 'submitted' });
+  assert.equal(calls.unlock, 2);
+  assert.equal(calls.list, 2);
 });
