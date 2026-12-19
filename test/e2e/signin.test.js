@@ -89,7 +89,19 @@ async function call(tool, origin) {
 
 // What an agent can see after a tool call: every input value, the page text, and its own JS globals.
 async function agentView(page) {
-  return page.evaluate(() => JSON.stringify({ inputs: Array.from(document.querySelectorAll('input')).map((i) => i.value), text: document.body.innerText, leak: window.leak ?? null }));
+  const read = () =>
+    page.evaluate(() => JSON.stringify({ inputs: Array.from(document.querySelectorAll('input')).map((i) => i.value), text: document.body.innerText, leak: window.leak ?? null }));
+  // Read at once, as an agent would. If a navigation started by the submit tears the page down mid-read, read the
+  // page that replaced it.
+  for (let i = 0; i < 3; i++) {
+    try {
+      return await read();
+    } catch (err) {
+      if (!/context was destroyed|navigat/i.test(String(err))) throw err;
+      await page.waitForLoadState('load');
+    }
+  }
+  throw new Error('page kept navigating');
 }
 
 async function openOnly(p) {
@@ -124,6 +136,37 @@ test('classic form: submitted, the site got the password, the agent sees none of
   assert.equal(new URLSearchParams(site.received.at(-1).body).get('pw'), SECRET);
   await page.waitForLoadState();
   assert.ok(!(await agentView(page)).includes(SECRET));
+});
+
+test('slow server: an agent polling the page during the whole sign-in never sees the password', async () => {
+  const page = await openOnly('/slow');
+  const before = site.received.length;
+  const cdp = await ctx.newCDPSession(page);
+  let settled = false;
+  const pending = call('sign_in', site.origin).finally(() => (settled = true));
+  const views = [];
+  let readsAfterFill = 0;
+  // Raw CDP Runtime.evaluate, the way agent browser tools read a page, as fast as it will go.
+  while (!settled) {
+    try {
+      const { result } = await cdp.send('Runtime.evaluate', {
+        expression: `JSON.stringify({ url: location.pathname, inputs: Array.from(document.querySelectorAll('input')).map((i) => i.value) })`,
+        returnByValue: true,
+      });
+      if (typeof result.value === 'string') {
+        views.push(result.value);
+        const v = JSON.parse(result.value);
+        if (v.url === '/slow' && v.inputs.includes('zach@example.com')) readsAfterFill++; // filled, not yet navigated
+      }
+    } catch {
+      // the page is being replaced; keep polling until the call settles
+    }
+  }
+  assert.equal(await pending, 'submitted');
+  assert.ok(views.length > 5, `only ${views.length} reads`);
+  assert.ok(readsAfterFill > 0, 'never read the login page between the fill and the navigation');
+  assert.ok(!views.some((v) => v.includes(SECRET)), 'agent saw the password');
+  assert.equal(new URLSearchParams(site.received.at(-1).body).get('pw'), SECRET);
 });
 
 test('script-handled form: the handler got the password, the field is empty afterwards', async () => {
