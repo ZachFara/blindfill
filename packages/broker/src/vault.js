@@ -5,7 +5,8 @@ import { execFile } from 'node:child_process';
 
 function run(bin, args, env, input) {
   return new Promise((resolve, reject) => {
-    const child = execFile(bin, args, { env: { ...process.env, ...env }, maxBuffer: 64 * 1024 * 1024, timeout: 60_000 }, (err, stdout) => {
+    // --nointeraction: with a stale session bw would otherwise wait forever on a hidden master password prompt.
+    const child = execFile(bin, [...args, '--nointeraction'], { env: { ...process.env, ...env }, maxBuffer: 64 * 1024 * 1024, timeout: 60_000 }, (err, stdout) => {
       if (err) {
         const e = new Error('bw failed');
         e.code = `bw_exit_${err.code ?? 'unknown'}`;
@@ -37,7 +38,6 @@ export class BwVault {
     } catch {
       return false;
     }
-    await run(this.bin, ['sync'], { BW_SESSION: this.session }).catch(() => {});
     return true;
   }
 
@@ -46,6 +46,8 @@ export class BwVault {
   }
 
   async list(origin) {
+    // Sync first: bw reads a local copy, so an edit made in the Bitwarden app would otherwise be missed.
+    await run(this.bin, ['sync'], { BW_SESSION: this.session }).catch(() => {});
     const out = await run(this.bin, ['list', 'items', '--url', origin], { BW_SESSION: this.session });
     return JSON.parse(out);
   }
