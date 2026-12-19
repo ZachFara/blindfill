@@ -61,15 +61,17 @@ Owner decision D-53: agents can store or fix a login without seeing it. The pers
 auto-approved) and types the login into a Mac dialog; the broker creates the item with the website set, or updates the
 item with the same username and puts the old password in its history. Tested: 6 unit tests and 4 process-level end-to-end
 tests (real MCP and broker processes, fake bw, no Chrome since the extension is not on this path). Mutation check:
-passing the item on bw's command line fails the leak test. Not yet tried against the real bw (create/edit item JSON
-shape) or the real dialogs. The generator flow (option B) is Cairn MIT-875, Someday.
+passing the item on bw's command line fails the leak test. Live on the Mac the same day: save_login on example.com
+returned `saved` through the real dialogs, Touch ID and bw, and sign_in then found the item (`no_form`) after a Touch
+ID prompt, the first test of a non-listed site. A security review then caught that updates used sign-in matching (a
+login for google.com covered accounts.google.com); updates now need the exact scheme and host (PR #6). The generator
+flow (option B) is Cairn MIT-875, Someday.
 
 ## Next
-1. Test a non-listed site to see the Touch ID prompt.
-2. Replace fake-bw output shapes with a redacted capture of real `bw list items` output.
-3. Decide a licence before inviting others (MIT is the usual choice for this kind of tool).
-4. Narrow the pre-fill gap: ask agent vendors for a "no page scripts during fill" hook; meanwhile consider
+1. Replace fake-bw output shapes with a redacted capture of real `bw list items` output.
+2. Decide a licence before inviting others (MIT is the usual choice for this kind of tool).
+3. Narrow the pre-fill gap: ask agent vendors for a "no page scripts during fill" hook; meanwhile consider
    detecting capturing input listeners via a pristine-realm comparison.
-5. Hold-mode end-to-end test (unit-free today).
-6. Map a failed `bw get totp` to a clear status instead of `error` (free accounts cannot generate codes).
-7. Find out why CI never triggers.
+4. Hold-mode end-to-end test (unit-free today).
+5. Map a failed `bw get totp` to a clear status instead of `error` (free accounts cannot generate codes).
+6. Find out why CI never triggers.
