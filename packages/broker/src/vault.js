@@ -55,9 +55,9 @@ export class BwVault {
     return JSON.parse(out);
   }
 
-  async listAll({ search, folderId } = {}) {
+  async listAll({ folderId } = {}) {
     await run(this.bin, ['sync'], { BW_SESSION: this.session }).catch(() => {});
-    const args = ['list', 'items', ...(search ? ['--search', search] : []), ...(folderId ? ['--folderid', folderId] : [])];
+    const args = ['list', 'items', ...(folderId ? ['--folderid', folderId] : [])];
     return JSON.parse(await run(this.bin, args, { BW_SESSION: this.session }));
   }
 

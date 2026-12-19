@@ -260,3 +260,15 @@ test('health reports problems by id and name only', async () => {
   assert.deepEqual(r.data.duplicates, [[{ id: '1', name: 'item 1' }, { id: '2', name: 'item 2' }]]);
   assert.ok(!JSON.stringify(r).includes(SECRET));
 });
+
+test('search matches only what the agent may see: a private username or card number never finds an item', async () => {
+  const priv = { ...item('2', 'hidden@example.com', 'https://bank.example'), reprompt: 1 };
+  const card = { id: '3', type: 3, name: 'visa', card: { number: '4111222233334444' } };
+  const { broker } = setup({ items: [item('1', 'zach@example.com', 'https://github.com'), priv, card] });
+  const ids = async (query) => (await broker.handle({ op: 'search', args: { query } })).data.map((v) => v.id);
+  assert.deepEqual(await ids('hidden@'), []);
+  assert.deepEqual(await ids('4444'), []);
+  assert.deepEqual(await ids(SECRET), []);
+  assert.deepEqual(await ids('ZACH@'), ['1']);
+  assert.deepEqual(await ids('bank.example'), ['2']);
+});
