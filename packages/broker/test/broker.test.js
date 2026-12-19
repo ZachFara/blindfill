@@ -207,3 +207,10 @@ test('after a save the next sign-in looks the login up again instead of reusing 
   await broker.handle({ op: 'login', origin: 'https://github.com' });
   assert.equal(calls.approve.filter((t) => /sign in/.test(t)).length, 2);
 });
+
+test('save never updates a login saved for another host: a subdomain gets its own item', async () => {
+  const { broker, calls } = setup({ items: [item('1', 'zach@example.com', 'google.com')] });
+  assert.deepEqual(await broker.handle({ op: 'save', origin: 'https://accounts.google.com' }), { status: 'saved' });
+  assert.equal(calls.saved[0].op, 'create');
+  assert.deepEqual(calls.saved[0].item.login.uris, [{ uri: 'https://accounts.google.com', match: null }]);
+});
