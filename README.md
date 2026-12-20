@@ -1,106 +1,77 @@
 # blindfill
 
-Let a browser agent sign in with your Bitwarden logins without ever seeing the password or one-time code.
+Let an AI agent sign in with your Bitwarden logins without ever seeing a password, one-time code or API key.
 
 ## TLDR
 
-The agent calls `sign_in(origin)`. You approve with Touch ID. A small Chrome extension fills the form, submits it and
-clears the password field in one JavaScript task, then the agent gets back a status such as `submitted`. The password
-never passes through the MCP server, the model's context or any log. It is a free, open take on what 1Password's
-Claude integration does, built only on public pieces: the Bitwarden CLI, Chrome native messaging and MCP.
+The agent calls `sign_in("https://github.com")`. You approve with Touch ID. A Chrome extension fills the form, submits it
+and clears the field in one JavaScript task. The agent gets back a status like `submitted`, never the secret.
 
-Status: early and experimental (v0.1). macOS and Chrome only. Not affiliated with Bitwarden or Anthropic.
+macOS and Chrome only. Early (v0.1). Not affiliated with Bitwarden or Anthropic.
 
-## Contents
+## Why not the existing Bitwarden MCP servers?
 
-1. How it works
-2. What it protects against, and what it does not
-3. Install (macOS)
-4. Use with an agent
-5. Development
+| | Agent sees secrets | Signs in to sites |
+|---|---|---|
+| [Bitwarden's official MCP](https://github.com/bitwarden/mcp-server) | Yes, by design | No, hands values to the agent |
+| [bw-mcp](https://pypi.org/project/bw-mcp/) | No, redacted | No |
+| blindfill | No | Yes, fills the page itself |
 
-## 1. How it works
+## How it works
 
 ```
-agent ─MCP─▶ blindfill-mcp ─unix socket─▶ broker (Chrome native host) ─native messaging─▶ extension ─▶ page
-             no secrets      status only     unlocks bw, Touch ID        secret only here       fill, submit, clear
+agent ─MCP─▶ blindfill-mcp ─unix socket─▶ broker (launchd service) ─native messaging─▶ extension ─▶ page
+             statuses only                 bw CLI, Touch ID            secret only here       fill, submit, clear
 ```
 
-The broker normally runs as an always-on service (a launchd agent), so the vault stays unlocked across Chrome restarts
-until `unlockMinutes` idle (default 480) or the Mac sleeps. Chrome's host then just relays to it, and the first fill
-after Chrome starts asks for Touch ID once.
+The broker runs at login and keeps the vault unlocked until 8 hours idle or the Mac sleeps. Design: [docs/DESIGN.md](docs/DESIGN.md).
 
-Full design: [docs/DESIGN.md](docs/DESIGN.md).
+## Tools
 
-## 2. What it protects against, and what it does not
+| Tool | What it does |
+|---|---|
+| `sign_in(origin)`, `fill_code(origin)` | Fill and submit the login or 2FA code on the open tab |
+| `save_login(origin)`, `delete_login(origin)` | Save or fix a login (you type it into a Mac dialog), or move it to the trash |
+| `save_secret(name)`, `run_with_secret(name, command)` | Store an API key, or run one approved command with it; output is scrubbed |
+| `search_vault`, `list_folders`, `list_trash`, `vault_health` | Read the vault without secrets |
+| `organize(actions)` | Folders, moves, renames, websites, trash and restore; one Touch ID per batch |
 
-Protected (each has an end-to-end test):
-- The model and MCP server never receive the secret. Tool results are a fixed list of statuses.
-- Screenshots, page text and JavaScript the agent runs after the fill see an empty password field.
-- Fills only go to the top frame of a tab whose origin matches the saved login. Lookalike domains get `no_match`.
-- Every new origin needs your approval; one approval covers that origin for two minutes (for two-step logins and 2FA).
-- A page that has replaced the input value getter or setter is refused (`tampered`).
+Every write asks for Touch ID. Logins with Bitwarden's "Master password re-prompt" ticked are hidden from agents except
+their name, folder and website.
 
-Not protected:
-- An agent that runs JavaScript in the page before the fill can plant an input listener and catch the password the
-  same way the site's own login code does. There is a test that shows this. Closing it needs cooperation from the
-  agent's browser tool, which is what 1Password's integration has and this project does not.
-- Sites whose login code reads the field after the submit event are not supported in the default mode. Opt such a site
-  into hold mode in `config.json` (`{"holdMs": {"https://example.com": 3000}}`), which keeps the value up to that long.
+## Security
 
-## 3. Install (macOS)
+Covered by end-to-end tests:
+- The secret never reaches the MCP server, the model, a log or a command line.
+- Fills go only to the top frame of a tab whose origin matches the saved login. Lookalike domains get `no_match`.
+- After the fill, screenshots, page text and the agent's own JavaScript see an empty field.
+- A page that hooks the input's value getter or setter is refused.
 
-Needs Node 20+, Chrome, the Xcode command line tools (for the Touch ID helper) and the Bitwarden CLI.
+Not covered: an agent that runs JavaScript in the page before the fill can catch the password, as the site itself does.
+Sites that read the field after submit need hold mode (`"holdMs"` in `config.json`).
+
+## Install (macOS)
+
+Needs Node 20+, Chrome, the Xcode command line tools and the Bitwarden CLI.
 
 ```sh
-brew install bitwarden-cli
-bw login                       # once; blindfill asks for your master password to unlock when first used
+brew install bitwarden-cli && bw login
 git clone https://github.com/ZachFara/blindfill && cd blindfill
-scripts/install-macos.sh       # prints its plan and asks first
+scripts/install-macos.sh                     # prints its plan and asks first
+claude mcp add --scope user blindfill -- "$(command -v node)" "$PWD/packages/mcp/src/main.js"
 ```
 
 Then load `extension/` in Chrome (chrome://extensions, Developer mode, Load unpacked).
 
-## 4. Use with an agent
+To skip Touch ID on a few sites, list exact origins in `~/Library/Application Support/blindfill/config.json`:
+`{ "autoApprove": ["https://github.com"] }`. Keep email and banking off it.
 
-Add the MCP server to your agent, for example in a Claude config:
-
-```json
-{ "mcpServers": { "blindfill": { "command": "node", "args": ["/path/to/blindfill/packages/mcp/src/main.js"] } } }
-```
-
-### Auto-approve (no prompt)
-
-To let agents sign in to some sites with nobody at the computer, list them in
-`~/Library/Application Support/blindfill/config.json`:
-
-```json
-{ "autoApprove": ["https://github.com", "https://www.amazon.com"] }
-```
-
-Exact https origins only: no wildcards, and subdomains are not included unless listed. Changes apply on the next
-request. Keep email, banking and Apple or Google accounts off this list: an agent misled by a web page could otherwise
-sign in there with nobody to stop it, and email can reset everything else. If a listed site has more than one saved
-account, blindfill still asks which one. The vault still needs your master password once after Chrome restarts.
-
-Tools: `sign_in(origin)`, `fill_code(origin)`, `save_login(origin)`, `delete_login(origin)`,
-`search_vault(query?, folder?)`, `list_folders()`, `list_trash()`, `save_secret(name)` (you paste an API key into a dialog; stored as `env:NAME`),
-`run_with_secret(name, command)` (runs one approved command with the key in its environment, output scrubbed),
-`organize(actions)` (folders, moving, renaming,
-websites, usernames, notes, trash and restore, one Touch ID per batch) and `vault_health()` (ids and names of logins with weak, reused or
-year-old passwords, a missing website or username, or a duplicate; never a password). The agent opens the login page, calls
-`sign_in` with the page's origin, and checks the page afterwards. `save_login` stores or fixes a login: you approve with
-Touch ID (always, even for auto-approved sites) and type the username and password into a Mac dialog. It updates the
-saved login with the same username and keeps the old password in Bitwarden's history. `delete_login` moves the login
-saved for exactly that site to Bitwarden's trash (restorable for 30 days), again only after Touch ID.
-
-## 5. Development
+## Development
 
 ```sh
-npm install
-git config core.hooksPath scripts/hooks   # once per clone
-npm test                                  # unit tests
-npm run test:e2e                          # headless Chrome; set CHROME_BIN to a Chrome for Testing build
+npm install && git config core.hooksPath scripts/hooks
+npm test                 # unit
+npm run test:e2e         # set CHROME_BIN to a Chrome for Testing build
 ```
 
-Map of the repo and rules for contributors and agents: [AGENTS.md](AGENTS.md). Status and next steps: [PROGRESS.md](PROGRESS.md).
+Rules for contributors and agents: [AGENTS.md](AGENTS.md). Status: [PROGRESS.md](PROGRESS.md).
