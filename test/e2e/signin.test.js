@@ -111,9 +111,12 @@ async function openOnly(p) {
   return page;
 }
 
-test('mcp lists exactly the two tools', async () => {
+test('mcp lists exactly the expected tools', async () => {
   const { tools } = await mcp.listTools();
-  assert.deepEqual(tools.map((t) => t.name).sort(), ['fill_code', 'sign_in']);
+  assert.deepEqual(tools.map((t) => t.name).sort(), [
+    'delete_login', 'fill_code', 'list_folders', 'list_trash', 'organize', 'run_with_secret',
+    'save_login', 'save_secret', 'search_vault', 'sign_in', 'vault_health',
+  ]);
 });
 
 test('denied approval: nothing reaches the page or the site', async () => {

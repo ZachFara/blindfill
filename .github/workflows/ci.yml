@@ -1,6 +1,7 @@
 name: ci
 on:
   pull_request:
+  workflow_dispatch:
   push:
     branches: [main]
 jobs:
@@ -12,9 +13,6 @@ jobs:
         with: { node-version: 22 }
       - run: npm ci
       - run: npm test
-      - uses: browser-actions/setup-chrome@v1
-        id: chrome
-        with: { chrome-version: stable }
+      # Branded Chrome ignores --load-extension since 137, so the sign-in tests need Chrome for Testing.
+      - run: echo "CHROME_BIN=$(npx -y @puppeteer/browsers install chrome@stable --path "$RUNNER_TEMP/cft" | tail -1 | cut -d' ' -f2-)" >> "$GITHUB_ENV"
       - run: npm run test:e2e
-        env:
-          CHROME_BIN: ${{ steps.chrome.outputs.chrome-path }}
