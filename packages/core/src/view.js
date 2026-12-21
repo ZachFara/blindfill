@@ -3,9 +3,11 @@
 
 const TYPES = { 1: 'login', 2: 'note', 3: 'card', 4: 'identity', 5: 'ssh_key' };
 
-/** Bitwarden's "Master password re-prompt" checkbox marks a private item. */
-export function isPrivate(item) {
-  return item?.reprompt === 1;
+export const isPrivateFolder = (name) => String(name ?? '').toLowerCase() === 'private';
+
+/** Private: Bitwarden's "Master password re-prompt" is ticked, or the item is in a folder named Private. */
+export function isPrivate(item, folders = {}) {
+  return item?.reprompt === 1 || isPrivateFolder(folders[item?.folderId]);
 }
 
 export function publicView(item, folders = {}) {
@@ -16,7 +18,7 @@ export function publicView(item, folders = {}) {
     name: String(item?.name ?? ''),
     folder: folders[item?.folderId] ?? null,
     websites: (login.uris ?? []).map((u) => u?.uri).filter((u) => typeof u === 'string' && u),
-    private: isPrivate(item),
+    private: isPrivate(item, folders),
   };
   if (view.private) return view;
   view.notes = String(item?.notes ?? '');

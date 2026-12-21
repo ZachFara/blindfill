@@ -141,7 +141,7 @@ export function createServer() {
     'search_vault',
     {
       description:
-        "Search the person's Bitwarden vault. Returns items with id, type, name, folder, websites, and for non-private items the username, notes, text fields and flags (has_password, has_totp, passkeys). Never passwords, codes, card or identity details. Private items (re-prompt ticked) show only name, folder and websites.",
+        "Search the person's Bitwarden vault. Returns items with id, type, name, folder, websites, and for non-private items the username, notes, text fields and flags (has_password, has_totp, passkeys). Never passwords, codes, card or identity details. Private items (re-prompt ticked, or in the Private folder) show only name, folder and websites; you may move items into Private but never out.",
       inputSchema: z.object({
         query: z.string().max(200).optional().describe('Text to match in names, usernames and websites'),
         folder: z.string().max(200).optional().describe('Only items in this folder (by name)'),
