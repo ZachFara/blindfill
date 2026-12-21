@@ -3,7 +3,7 @@
 // reads, which is built only from publicView.
 
 import { runCommand } from './exec.js';
-import { isPrivate, parseOrigin, publicView, scrub, UNSAFE, selectItems, uriMatches, validateRequest, vaultHealth, STATUSES } from '@blindfill/core';
+import { isPrivate, isPrivateFolder, parseOrigin, publicView, scrub, UNSAFE, selectItems, uriMatches, validateRequest, vaultHealth, STATUSES } from '@blindfill/core';
 
 const GRANT_MS = 2 * 60 * 1000;
 const MAX_CHANGES = 10; // every change must fit in one readable prompt
@@ -68,10 +68,12 @@ export class Broker {
 
     if (req.op === 'search') return this.#search(req.args);
     if (req.op === 'health') {
-      const items = await this.#session(() => this.vault.listAll());
-      if (items === null) return 'locked';
+      const folders = await this.#session(() => this.vault.folders());
+      const items = folders && (await this.#session(() => this.vault.listAll()));
+      if (!items) return 'locked';
+      const names = Object.fromEntries(folders.map((f) => [f.id, f.name]));
       // Private items stay out: their flags (reused, missing username) are details the agent may not see.
-      const report = vaultHealth(items.filter((it) => !isPrivate(it)), { now: this.now() });
+      const report = vaultHealth(items.filter((it) => !isPrivate(it, names)), { now: this.now() });
       const name = new Map(items.map((it) => [it.id, publicView(it).name]));
       const named = (id) => ({ id, name: name.get(id) ?? '' });
       const data = Object.fromEntries(Object.entries(report).map(([k, v]) => [k, v.map((x) => (Array.isArray(x) ? x.map(named) : named(x)))]));
@@ -172,6 +174,7 @@ export class Broker {
     const live = new Map(items.map((it) => [it.id, it]));
     const binned = new Map(trashed.map((it) => [it.id, it]));
     const dirs = new Map(folders.map((f) => [String(f.name).toLowerCase(), { id: f.id }])); // name -> ref, id set on creation
+    const fname = Object.fromEntries(folders.map((f) => [f.id, f.name]));
     const problems = [];
     const lines = [];
     const steps = [];
@@ -183,8 +186,17 @@ export class Broker {
         fail(a.op === 'restore' ? 'not in the trash' : 'no such item');
         continue;
       }
-      if ((a.op === 'set_username' || a.op === 'set_notes') && isPrivate(it)) {
+      if ((a.op === 'set_username' || a.op === 'set_notes') && isPrivate(it, fname)) {
         fail('the login is private');
+        continue;
+      }
+      // Moving an item out of Private, or renaming or deleting that folder, would show agents what it hides.
+      if (a.op === 'move' && isPrivateFolder(fname[it.folderId]) && !isPrivateFolder(a.folder)) {
+        fail('the item is in the Private folder; only you can move it out');
+        continue;
+      }
+      if ((a.op === 'rename_folder' || a.op === 'delete_folder') && isPrivateFolder(a.folder)) {
+        fail('the Private folder is protected');
         continue;
       }
       if ((a.op === 'add_website' || a.op === 'set_username') && it.type !== 1) {

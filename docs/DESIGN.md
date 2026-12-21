@@ -63,7 +63,8 @@ agent ──MCP stdio──▶ blindfill-mcp ──unix socket──▶ broker (
   `delete_login(origin)` (moves the exact-site login to Bitwarden's trash, never permanently). Writes always need Touch ID.
   Reads: `search_vault` and `list_folders` return data built only by `publicView` (packages/core/src/view.js): no
   passwords, codes, passkeys, hidden fields, history, card or identity details. Items with Bitwarden's master password
-  re-prompt ticked are private and show only name, folder and websites.
+  re-prompt ticked, or in a folder named Private (any case), are private and show only name, folder and websites.
+  Agents may move items into Private but never out, and may not rename or delete that folder.
   `organize(actions)` plans a batch against the vault first (any problem: nothing changes, nothing is asked), then one
   Touch ID prompt lists the changes. It edits only names, folders, websites, usernames, notes and the trash state; the
   item, password included, makes a round trip through bw's stdin. Private items keep their username and notes.

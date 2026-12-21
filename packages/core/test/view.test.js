@@ -66,3 +66,10 @@ test('malformed items do not throw and leak nothing', () => {
     assert.doesNotThrow(() => publicView(it, {}));
   }
 });
+
+test('an item in a folder named Private (any case) is private', () => {
+  const it = { id: 'b', type: 1, name: 'Chase', folderId: 'fp', notes: 'pin', login: { username: 'z', uris: [] } };
+  assert.equal(isPrivate(it, { fp: 'private' }), true);
+  assert.equal(isPrivate(it, { fp: 'Banking' }), false);
+  assert.deepEqual(publicView(it, { fp: 'Private' }), { id: 'b', type: 'login', name: 'Chase', folder: 'Private', websites: [], private: true });
+});

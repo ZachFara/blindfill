@@ -36,8 +36,8 @@ The broker runs at login and keeps the vault unlocked until 8 hours idle or the 
 | `search_vault`, `list_folders`, `list_trash`, `vault_health` | Read the vault without secrets |
 | `organize(actions)` | Folders, moves, renames, websites, trash and restore; one Touch ID per batch |
 
-Every write asks for Touch ID. Logins with Bitwarden's "Master password re-prompt" ticked are hidden from agents except
-their name, folder and website.
+Every write asks for Touch ID. Items in a folder named Private, or with Bitwarden's "Master password re-prompt" ticked,
+are hidden from agents except their name, folder and website. Agents can move items into Private, never out.
 
 ## Security
 

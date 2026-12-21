@@ -24,7 +24,8 @@ any log, any command line, or any tool result. Two paths carry secrets: `Broker`
 (save_secret), `Broker` -> the environment of one approved command (run_with_secret; its output goes through `scrub`,
 best effort, so the Touch ID prompt showing the whole command is the guard), and `ui.askLogin` -> `Broker` -> `BwVault.create`/`edit` on bw's stdin (save).
 Vault reads answer with `data`, built only by `publicView` in packages/core/src/view.js (an allow-list; private items,
-re-prompt ticked, show only name, folder and websites). Never add a field to it without a leak test.
+re-prompt ticked or in a folder named Private, show only name, folder and websites; organize never moves an item out
+of Private or renames or deletes that folder). Never add a field to it without a leak test.
 Any change on that path needs an end-to-end test that fails if the secret leaks, and a check that the test can fail.
 
 ## Run, test, lint

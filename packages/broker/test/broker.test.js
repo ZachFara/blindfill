@@ -27,7 +27,7 @@ function setup({ items = [item('1', 'zach@example.com', 'https://github.com', 'o
       return structuredClone(items);
     },
     listAll: async ({ folderId } = {}) => structuredClone(items).filter((it) => !folderId || it.folderId === folderId),
-    folders: async () => [{ id: 'f1', name: 'Banking' }],
+    folders: async () => [{ id: 'f1', name: 'Banking' }, { id: 'fp', name: 'Private' }],
     listTrash: async () => structuredClone(trashItems),
     createFolder: async (name) => (calls.saved.push({ op: 'create_folder', name }), { id: 'f-new', name }),
     editFolder: async (id, name) => calls.saved.push({ op: 'rename_folder', id, name }),
@@ -571,4 +571,34 @@ test('organize prompt values are escaped and never cut silently: long values the
   const host = await organize(broker, [{ op: 'add_website', id: A, uri: `https://${'a'.repeat(70)}.github.com.evil.example` }]);
   assert.equal(host.status, 'no_match');
   assert.equal(calls.approve.length, 1);
+});
+
+test('the Private folder hides its items like re-prompt: search, health and trash show only name, folder and website', async () => {
+  const hidden = { ...named(A, 'bank', { notes: 'pin 4471' }), folderId: 'fp' };
+  const { broker } = setup({ items: [named('0b6f7a1e-1111-4c1d-9e6a-000000000002', 'github'), hidden], trashItems: [{ ...hidden, notes: 'pin 4471' }] });
+  const found = (await broker.handle({ op: 'search', args: { query: 'bank' } })).data;
+  assert.deepEqual(found, [{ id: A, type: 'login', name: 'bank', folder: 'Private', websites: ['https://bank.example'], private: true }]);
+  assert.deepEqual((await broker.handle({ op: 'search', args: { query: '4471' } })).data, []);
+  const health = await broker.handle({ op: 'health', args: {} });
+  assert.ok(!JSON.stringify(health.data).includes(A), 'private item in health');
+  const trash = await broker.handle({ op: 'trash', args: {} });
+  assert.ok(!JSON.stringify(trash).includes('4471'));
+});
+
+test('organize can move items into Private but never out, and never renames or deletes the Private folder', async () => {
+  const B = '0b6f7a1e-1111-4c1d-9e6a-000000000002';
+  const { broker, calls } = setup({ items: [named(A, 'bank'), { ...named(B, 'chase'), folderId: 'fp' }] });
+  assert.equal((await organize(broker, [{ op: 'move', id: A, folder: 'private' }])).status, 'ok');
+  assert.equal(calls.saved.at(-1).item.folderId, 'fp');
+  for (const a of [
+    { op: 'move', id: B, folder: '' },
+    { op: 'move', id: B, folder: 'Banking' },
+    { op: 'set_notes', id: B, notes: 'x' },
+    { op: 'rename_folder', folder: 'Private', name: 'Open' },
+    { op: 'delete_folder', folder: 'PRIVATE' },
+  ]) {
+    const res = await organize(broker, [a]);
+    assert.equal(res.status, 'no_match', JSON.stringify(a));
+    assert.match(res.data.problems[0], /private/i, JSON.stringify(a));
+  }
 });
