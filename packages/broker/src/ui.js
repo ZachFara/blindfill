@@ -46,14 +46,18 @@ export function makeUi(env = process.env) {
       return r.ok && picked !== 'false' ? options.indexOf(picked) : -1;
     },
 
-    async askMaster() {
+    async askMaster(attempt = 1) {
       if (custom('BLINDFILL_MASTER_CMD')) {
-        const r = await exec(custom('BLINDFILL_MASTER_CMD'), []);
+        const r = await exec(custom('BLINDFILL_MASTER_CMD'), [String(attempt)]);
         return r.ok ? r.out.replace(/\n$/, '') : null;
       }
+      const text =
+        attempt > 1
+          ? `That master password did not work. Try again (${attempt} of 3).`
+          : 'Unlock Bitwarden for blindfill. It stays unlocked for blindfill until 8 hours without use or the Mac sleeps. The master password itself is not kept.';
       const r = await exec('/usr/bin/osascript', [
         '-e',
-        'text returned of (display dialog "Unlock Bitwarden for blindfill. It stays unlocked for blindfill until 8 hours without use or the Mac sleeps. The master password itself is not kept." with title "blindfill" default answer "" with hidden answer buttons {"Cancel", "Unlock"} default button "Unlock")',
+        `text returned of (display dialog ${q(text)} with title "blindfill" default answer "" with hidden answer buttons {"Cancel", "Unlock"} default button "Unlock")`,
       ]);
       return r.ok ? r.out.replace(/\n$/, '') : null;
     },

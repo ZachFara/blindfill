@@ -96,5 +96,50 @@ test('unlock says why it failed: cancelled, or bw refused (never the password)',
   assert.equal(await refused.unlock(), false);
   const cancelled = new BwVault({ bin, askMaster: async () => null, log: (l) => why.push(l) });
   assert.equal(await cancelled.unlock(), false);
-  assert.deepEqual(why, ['unlock refused by bw: bw_exit_1', 'unlock cancelled']);
+  assert.deepEqual(why, [...Array(3).fill('unlock refused by bw: bw_exit_1'), 'unlock cancelled']);
+});
+
+function retryBw(dir) {
+  const bin = path.join(dir, 'bw');
+  fs.writeFileSync(
+    bin,
+    `#!/bin/sh
+[ -f '${dir}/loggedout' ] && { echo "You are not logged in." >&2; exit 1; }
+[ "$BLINDFILL_MASTER" = right ] && { echo key; exit 0; }
+echo "Invalid master password." >&2; exit 1
+`,
+    { mode: 0o755 },
+  );
+  return bin;
+}
+
+test('a wrong master password asks again in the same request, up to 3 tries', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bf-vault-'));
+  const tries = [];
+  const answers = ['typo', 'typo2', 'right'];
+  const vault = new BwVault({ bin: retryBw(dir), askMaster: async (attempt) => (tries.push(attempt), answers.shift()) });
+  assert.equal(await vault.unlock(), true);
+  assert.deepEqual(tries, [1, 2, 3]);
+
+  const tries2 = [];
+  const never = new BwVault({ bin: retryBw(dir), askMaster: async (attempt) => (tries2.push(attempt), 'wrong') });
+  assert.equal(await never.unlock(), false);
+  assert.deepEqual(tries2, [1, 2, 3]);
+});
+
+test('cancel stops the retries, and a logged-out bw is not retried', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bf-vault-'));
+  const tries = [];
+  const answers = ['typo', null];
+  const vault = new BwVault({ bin: retryBw(dir), askMaster: async (attempt) => (tries.push(attempt), answers.shift()) });
+  assert.equal(await vault.unlock(), false);
+  assert.deepEqual(tries, [1, 2]);
+
+  fs.writeFileSync(path.join(dir, 'loggedout'), '');
+  const why = [];
+  let asked = 0;
+  const out = new BwVault({ bin: retryBw(dir), askMaster: async () => (asked++, 'right'), log: (l) => why.push(l) });
+  assert.equal(await out.unlock(), false);
+  assert.equal(asked, 1);
+  assert.deepEqual(why, ['unlock refused by bw: not logged in (run bw login)']);
 });
